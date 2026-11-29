@@ -343,6 +343,12 @@ test('RN-008 RN-007 painéis recolhidos: contas por grupo e cor à esquerda, bot
     await j.getByRole('button', { name: 'Recolher' }).first().click()
     const minis = j.locator('aside.lateral .mini-conta')
     await expect(minis).toHaveCount(2)
+    // As miniaturas ficam na cor do grupo (não cada conta na sua cor).
+    const corGrupo = (await snap(a)).grupos[0].cor
+    const cores = await j
+      .locator('aside.lateral .compacto .avatar')
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).style.getPropertyValue('--cor-conta')))
+    expect(cores).toEqual([corGrupo, corGrupo])
     // Clique esquerdo abre a conta; direito abre o painel dela.
     await minis.nth(1).click()
     await expect.poll(async () => (await snap(a)).ativaId).toBe(c2)

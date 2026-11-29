@@ -152,7 +152,7 @@ function soltar(e: DragEvent, grupoId: string) {
                 onclick={() => abrirConta(c)}
                 oncontextmenu={(e) => painelConta(e, c.id)}
               >
-                <span class="avatar" style:--cor-conta={c.cor}>
+                <span class="avatar" style:--cor-conta={g.cor}>
                   {iniciais(c.nome)}
                   <span class="status" data-estado={estado(c.id)} class:problema={problemas.has(estado(c.id))}></span>
                 </span>
