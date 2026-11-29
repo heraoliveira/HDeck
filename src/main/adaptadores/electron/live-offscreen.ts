@@ -2,7 +2,7 @@ import { type SeletoresPlataforma, seletoresDasLives } from '@shared/dados/catal
 import { PADROES } from '@shared/dados/padroes-config.ts'
 import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import { dominioDe, dominioPertence } from '@shared/util/texto.ts'
-import { BrowserWindow, nativeImage } from 'electron'
+import { BrowserWindow, nativeImage, shell, WebContentsView } from 'electron'
 import { z } from 'zod'
 import type { EstadoLidoLive, EventosLive, FabricaLives, Log, PaginaLive } from '../../nucleo/portas.ts'
 
@@ -32,6 +32,9 @@ const prefsPagina = (contaId: string) => ({
  * Live escondida (Seção 8.2, ADR 0004): BrowserWindow offscreen, sem mostrar, muda, a 1 quadro/s
  * no modo econômico, na partição da conta (RN-081). Ninguém ouve o evento `paint`.
  */
+/** Janelas que as lives abriram e ainda valem (o player escondido e o "Mostrar"): o zelador não as fecha. */
+export const janelasDasLives = new Map<BrowserWindow, string>()
+
 class PaginaLiveElectron implements PaginaLive {
   private readonly janela: BrowserWindow
   private visivel: BrowserWindow | null = null
@@ -49,8 +52,12 @@ class PaginaLiveElectron implements PaginaLive {
       paintWhenInitiallyHidden: true,
       webPreferences: { ...prefsPagina(live.contaId), offscreen: true, backgroundThrottling: false },
     })
+    janelasDasLives.set(this.janela, live.id)
+    this.janela.on('closed', () => janelasDasLives.delete(this.janela))
     const wc = this.janela.webContents
     wc.setAudioMuted(true) // RN-083 / RN-101
+    // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     wc.on('did-finish-load', () => ev.carregou(wc.getURL()))
     wc.on('did-navigate', (_e, url) => ev.navegou(url))
     wc.on('did-navigate-in-page', (_e, url, principal) => {
@@ -107,6 +114,10 @@ class PaginaLiveElectron implements PaginaLive {
       webPreferences: prefsPagina(this.live.contaId),
     })
     this.visivel.webContents.setAudioMuted(!somLigado)
+    this.visivel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const visivel = this.visivel
+    janelasDasLives.set(visivel, this.live.id)
+    visivel.on('closed', () => janelasDasLives.delete(visivel))
     this.visivel.on('closed', () => {
       this.visivel = null
     })
@@ -137,6 +148,10 @@ export class FabricaLivesElectron implements FabricaLives {
     private readonly log: Log,
     /** Modo de teste: a live falsa (ex.: http://localhost:1234/live/{canal}). */
     private readonly urlDeTeste: string | null = null,
+    /** Regra: o login abre no motor do Edge (o Google recusa o Electron). Sem ele, abre aqui mesmo. */
+    private readonly loginNoMotor:
+      | ((contaId: string, plataforma: PlataformaLive, url: string) => boolean)
+      | null = null,
   ) {}
 
   criar(live: Live, eventos: EventosLive): PaginaLive {
@@ -161,8 +176,24 @@ export class FabricaLivesElectron implements FabricaLives {
     return decodeURIComponent(caminho.slice(prefixo.length).split('/')[0] ?? '') || null
   }
 
+  /** A live aberta na janela de lives (definida pelo index). */
+  naJanela: LiveNaJanela | null = null
+
+  exibidaAgora(): { liveId: string; pid: number } | null {
+    return this.naJanela?.atual() ?? null
+  }
+
   abrirLogin(contaId: string, plataforma: PlataformaLive): void {
     const url = plataforma === 'twitch' ? 'https://www.twitch.tv/login' : 'https://kick.com/login'
+    // No modo de teste, HDECK_TESTE_LOGIN_MOTOR=1 usa o motor com a página de login da live falsa.
+    const urlLogin = this.urlDeTeste
+      ? new URL('/live-login', this.urlDoCanal(plataforma, 'x')).toString()
+      : url
+    if (
+      (!this.urlDeTeste || process.env.HDECK_TESTE_LOGIN_MOTOR) &&
+      this.loginNoMotor?.(contaId, plataforma, urlLogin)
+    )
+      return
     const w = new BrowserWindow({
       width: 520,
       height: 760,
@@ -171,5 +202,68 @@ export class FabricaLivesElectron implements FabricaLives {
       webPreferences: prefsPagina(contaId),
     })
     void w.loadURL(this.urlDeTeste ? this.urlDoCanal(plataforma, 'login') : url).catch(() => {})
+  }
+}
+
+/**
+ * A live selecionada aparece dentro da janela de lives (com o chat), na sessão das lives da conta
+ * (RN-080): dá para mandar mensagem no chat em promoções e eventos. Sem som até a dona ligar.
+ * Uma só por vez; trocar de live ou fechar a janela solta a anterior.
+ */
+export class LiveNaJanela {
+  private view: WebContentsView | null = null
+  private janela: BrowserWindow | null = null
+  private chave = ''
+  private liveId = ''
+
+  mostrar(
+    janela: BrowserWindow,
+    liveId: string,
+    contaId: string,
+    url: string,
+    r: { x: number; y: number; largura: number; altura: number },
+  ): void {
+    const chave = `${contaId}|${url}`
+    if (this.view && (this.chave !== chave || this.janela !== janela)) this.fechar()
+    if (!this.view) {
+      const v = new WebContentsView({ webPreferences: prefsPagina(contaId) })
+      v.setBackgroundColor('#08111f')
+      v.webContents.setAudioMuted(true)
+      // Nada de pop-up escondido (RN-092): links que abririam janela vão para o navegador do Windows.
+      v.webContents.setWindowOpenHandler(({ url: destino }) => {
+        if (/^https:\/\//.test(destino)) void shell.openExternal(destino)
+        return { action: 'deny' }
+      })
+      janela.contentView.addChildView(v)
+      janela.once('closed', () => this.fechar())
+      void v.webContents.loadURL(url).catch(() => {})
+      this.view = v
+      this.janela = janela
+      this.chave = chave
+      this.liveId = liveId
+    }
+    this.view.setBounds({ x: r.x, y: r.y, width: Math.max(0, r.largura), height: Math.max(0, r.altura) })
+  }
+
+  som(ligado: boolean): void {
+    this.view?.webContents.setAudioMuted(!ligado)
+  }
+
+  fechar(): void {
+    const v = this.view
+    this.view = null
+    this.chave = ''
+    if (!v) return
+    if (this.janela && !this.janela.isDestroyed()) this.janela.contentView.removeChildView(v)
+    if (!v.webContents.isDestroyed()) v.webContents.close()
+    this.janela = null
+  }
+
+  /** A live aberta agora e o processo dela (para o consumo contar na conta e na live). */
+  atual(): { liveId: string; pid: number } | null {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return null
+    const pid = wc.getOSProcessId()
+    return pid > 0 ? { liveId: this.liveId, pid } : null
   }
 }

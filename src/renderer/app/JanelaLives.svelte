@@ -13,7 +13,8 @@ const s = $derived(loja.snap!)
 const inicial = new URLSearchParams(location.search).get('conta')
 let contaId = $state(inicial ?? '')
 let plataforma: PlataformaLive = $state('twitch')
-let selecionada: string | null = $state(null)
+// Aberta por uma live clicada no jogo: já vem nela (?live=<id>).
+let selecionada: string | null = $state(new URLSearchParams(location.search).get('live'))
 let texto = $state('')
 let comSom = $state(false)
 
@@ -51,6 +52,58 @@ async function abrir() {
       r.erro === 'limite' ? t('lives.limite', { n: s.config.lives.porConta }) : t('lj.linkInvalido'),
     )
 }
+// Já conectada na Twitch/Kick (login na sessão das lives desta conta): o botão de conectar some.
+let conexoes = $state({ twitch: false, kick: false })
+$effect(() => {
+  const id = contaId
+  if (!id) return
+  const ler = () =>
+    void chamar<'lives.conexoes', { twitch: boolean; kick: boolean }>('lives.conexoes', { contaId: id })
+      .then((r) => (conexoes = r))
+      .catch(() => {})
+  ler()
+  const t = setInterval(ler, 3000)
+  return () => clearInterval(t)
+})
+
+// Aberta numa live: a aba (Twitch/Kick) segue a plataforma dela.
+let abaAjustada = false
+$effect(() => {
+  if (abaAjustada || !live) return
+  abaAjustada = true
+  plataforma = live.plataforma
+})
+
+// A live selecionada aparece no palco: o main põe a página da live exatamente sobre ele.
+let palco: HTMLDivElement | undefined = $state()
+$effect(() => {
+  // Desligada não toca em lugar nenhum (nem aqui): o botão de desligar desliga de verdade.
+  const id = live?.ligada ? live.id : null
+  const som = comSom
+  const el = palco
+  if (!id || !el) {
+    void chamar('lives.exibir', { id: null, retangulo: null, som: false }).catch(() => {})
+    return
+  }
+  const enviar = () => {
+    const b = el.getBoundingClientRect()
+    void chamar('lives.exibir', {
+      id,
+      som,
+      retangulo: {
+        x: Math.round(b.left),
+        y: Math.round(b.top),
+        largura: Math.round(b.width),
+        altura: Math.round(b.height),
+      },
+    }).catch(() => {})
+  }
+  enviar()
+  const ro = new ResizeObserver(enviar)
+  ro.observe(el)
+  return () => ro.disconnect()
+})
+
 const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` : `kick.com/${l.canal}`)
 </script>
 
@@ -64,8 +117,13 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
     {/if}
     <span class="cresce"></span>
     {#if conta}
-      <button class="botao conectar twitch" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: 'twitch' })}>{t('lj.conectar', { p: 'Twitch' })}</button>
-      <button class="botao conectar kick" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: 'kick' })}>{t('lj.conectar', { p: 'Kick' })}</button>
+      {#each ['twitch', 'kick'] as const as p (p)}
+        {#if conexoes[p]}
+          <span class="conectada" title={t('lj.conectada', { p: nomeP(p) })}><span class="selo {p}">{p === 'twitch' ? 'T' : 'K'}</span>{nomeP(p)} ✓</span>
+        {:else}
+          <button class="botao conectar {p}" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: p })}>{t('lj.conectar', { p: nomeP(p) })}</button>
+        {/if}
+      {/each}
     {/if}
   </header>
 
@@ -98,7 +156,7 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
               <span class="selo {l.plataforma}">{l.plataforma === 'twitch' ? 'T' : 'K'}</span>
               <span class="cresce texto">
                 <span class="canal">{l.canal}</span>
-                <span class="pequeno" class:vivo={aoVivo(l)}>● {l.ligada ? tDinamico(`lives.estado.${estado(l)}`) : t('lives.estado.desligada')}</span>
+                <span class="pequeno" class:vivo={aoVivo(l)}>● {l.ligada ? tDinamico(`lives.estado.${estado(l)}`) : t('lives.estado.desligada')}{#if l.ligada && loja.metricas?.porLive?.[l.id]} · {Math.round(loja.metricas.porLive[l.id]!.ramMb)} MB{/if}</span>
               </span>
             </button>
             <button class="icone-botao liga" class:ligada={l.ligada} aria-label={l.ligada ? t('lj.desligar') : t('lj.ligar')} title={l.ligada ? t('lj.desligar') : t('lj.ligar')} onclick={() => ligar(l, !l.ligada)}><Icone nome="ligar" tamanho={14} /></button>
@@ -116,30 +174,42 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
 
     <main class="principal">
       {#if live}
-        <div class="cartao">
-          <h2>{live.canal}</h2>
-          <p class="muted">{nomeP(live.plataforma)} · {urlDe(live)}</p>
-          {#if !live.ligada}
-            <p>{t('lj.desligadaTexto')}</p>
-            <button class="botao primario" onclick={() => ligar(live, true)}><Icone nome="ligar" />{t('lj.ligarEsta')}</button>
+        <div class="exibicao">
+          <div class="barra-live">
+            <b>{live.canal}</b>
+            <span class="muted pequeno">{nomeP(live.plataforma)}</span>
+            <span class="cresce"></span>
+            <button class="botao fino" class:ligado={comSom} aria-pressed={comSom} onclick={() => (comSom = !comSom)}><Icone nome={comSom ? 'som' : 'mudo'} tamanho={14} />{t('lj.som')}</button>
+            {#if live.ligada}
+              <button class="botao fino" onclick={() => ligar(live, false)}><Icone nome="ligar" tamanho={14} />{t('lj.desligar')}</button>
+            {:else}
+              <button class="botao fino primario" onclick={() => ligar(live, true)}><Icone nome="ligar" tamanho={14} />{t('lj.ligarEsta')}</button>
+            {/if}
+          </div>
+          <!-- A live (com o chat) aparece aqui, na sessão das lives da conta. -->
+          {#if live.ligada}
+            <div class="palco" bind:this={palco}><span class="muted pequeno">{t('lj.carregando')}</span></div>
           {:else}
-            <p class="muted">{t('lj.tocaEscondida')}</p>
-            <div class="linha">
-              <button class="botao primario" onclick={() => chamar('lives.mostrar', { id: live.id, som: comSom })}>{t('lives.mostrar')}</button>
-              <label class="pequeno"><input type="checkbox" bind:checked={comSom} /> {t('lives.somAoMostrar')}</label>
-              <button class="botao" onclick={() => ligar(live, false)}>{t('lj.desligar')}</button>
-            </div>
+            <div class="palco"><div class="desligada"><p>{t('lj.desligadaTexto')}</p><button class="botao primario" onclick={() => ligar(live, true)}><Icone nome="ligar" />{t('lj.ligarEsta')}</button></div></div>
           {/if}
         </div>
       {:else}
         <div class="vazio-grande">
           <Icone nome="live" tamanho={36} />
-          <h2>{t('lj.conecteTitulo')}</h2>
-          <p class="muted">{t('lj.conecteTexto')}</p>
-          <div class="conectar-cartoes">
-            <button class="cartao-plataforma twitch" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: 'twitch' })}><span class="selo grande twitch">T</span><span><b>{t('lj.conectar', { p: 'Twitch' })}</b><small>{t('lj.entrarNaConta', { p: 'Twitch' })}</small></span></button>
-            <button class="cartao-plataforma kick" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: 'kick' })}><span class="selo grande kick">K</span><span><b>{t('lj.conectar', { p: 'Kick' })}</b><small>{t('lj.entrarNaConta', { p: 'Kick' })}</small></span></button>
-          </div>
+          {#if !conexoes.twitch || !conexoes.kick}
+            <h2>{t('lj.conecteTitulo')}</h2>
+            <p class="muted">{t('lj.conecteTexto')}</p>
+            <div class="conectar-cartoes">
+              {#each ['twitch', 'kick'] as const as p (p)}
+                {#if !conexoes[p]}
+                  <button class="cartao-plataforma {p}" onclick={() => chamar('lives.entrarPlataforma', { contaId, plataforma: p })}><span class="selo grande {p}">{p === 'twitch' ? 'T' : 'K'}</span><span><b>{t('lj.conectar', { p: nomeP(p) })}</b><small>{t('lj.entrarNaConta', { p: nomeP(p) })}</small></span></button>
+                {/if}
+              {/each}
+            </div>
+          {:else}
+            <h2>{t('lj.prontoTitulo')}</h2>
+            <p class="muted">{t('lj.prontoTexto')}</p>
+          {/if}
           <p class="pequeno muted">{t('lj.cliqueNoJogo')}</p>
           <p class="pequeno muted">{t('lj.fecharNaoPara')}</p>
         </div>
@@ -194,6 +264,26 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
   }
   .conectar {
     font-size: var(--t12);
+  }
+  .conectada {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--borda);
+    font-size: var(--t12);
+    color: var(--ok);
+  }
+  .conectada {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--borda);
+    font-size: var(--t12);
+    color: var(--ok);
   }
   .conectar.twitch {
     border-color: #9146ff;
@@ -350,14 +440,40 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
     place-items: center;
     padding: 24px;
   }
-  .cartao {
+  .principal:has(.exibicao) {
+    padding: 0;
+    place-items: stretch;
+  }
+  .exibicao {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    align-items: flex-start;
-    max-width: 520px;
+    min-height: 0;
+    height: 100%;
   }
-  .cartao h2,
+  .barra-live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--borda);
+    background: var(--fundo-painel);
+  }
+  .barra-live .ligado {
+    color: var(--ok);
+  }
+  .desligada {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .palco {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    background: #08111f;
+  }
   .vazio-grande h2 {
     margin: 0;
   }

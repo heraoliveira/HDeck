@@ -2,6 +2,19 @@
 
 ## Próxima versão
 
+- Barra dos grupos recolhida: as miniaturas das contas ficam na cor do grupo.
+- Ctrl+Tab mais rápido: a foto da conta que sai espera a troca terminar, a foto é processada fora da thread das páginas e o teclado vai direto para a conta nova.
+- Lives: o botão da lista desliga de verdade; live clicada no jogo abre a janela já nela; a janela lembra o tamanho; RAM/CPU das lives somam na conta e aparecem por live no painel direito.
+- Cada instalador sai com versão nova, e instalar fecha o HDeck antes de trocar os arquivos (a versão velha não fica mais). Os seus dados ficam.
+- A live selecionada aparece na janela de lives, com o chat.
+- Anti-tremor: o tamanho das contas não muda por diferenças de 1–2 px.
+- Janela de lives: depois de conectar a Twitch/Kick, o "Conectar" vira um selo de conectada.
+- Painel direito recolhido mostra tudo o que está nele (botões e um ícone por bloco).
+- Seleções de Otimizar e Fora da tela no estilo de segmentos do app.
+- Login da Twitch/Kick (inclusive com Google) abre no motor do Edge e vale para as lives da conta.
+- Nenhuma janela fica aberta escondida: lives, logins e pop-ups fecham de verdade; um zelador confere a cada 30 s.
+- Barras laterais recolhidas: contas por grupo e cor à esquerda; botões escolhidos à direita.
+- Ícone do HDeck na barra de tarefas.
 - Otimizar sozinho por conta: por tempo ou quando a página passa de X MB de RAM; otimizar à mão zera o relógio.
 - Painel direito personalizável (tirar, pôr de volta e arrastar blocos e botões).
 - Janela de lives com filtro por conta; link de live clicado no jogo abre lá, na conta certa.

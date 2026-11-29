@@ -171,7 +171,7 @@ sealed class Pagina
                 var acao = r?["acao"]?.GetValue<string>() ?? "negar";
                 if (acao == "login" || acao == "abrir")
                 {
-                    var jan = new JanelaPopup(motor, Id, acao == "login" ? r?["fecharEm"]?.GetValue<string>() : null,
+                    var jan = new JanelaPopup(motor, PerfilDa(Id), acao == "login" ? r?["fecharEm"]?.GetValue<string>() : null,
                         acao == "login" ? 520 : 900, acao == "login" ? 720 : 700);
                     var nova = await jan.Montar(e.Uri);
                     if (acao == "login") e.NewWindow = nova;
@@ -291,6 +291,8 @@ sealed class Pagina
 
     public void Fechar()
     {
+        // Os pop-ups desta conta (ex.: login) fecham junto: nada fica aberto sem a conta.
+        foreach (var f in Application.OpenForms.OfType<JanelaPopup>().Where(f => f.Perfil == PerfilDa(Id)).ToList()) f.Close();
         var c = ctl;
         ctl = null;
         c?.Close();
@@ -307,11 +309,33 @@ sealed class Pagina
         }
         var k = Win32.Escala(pai);
         if (viva)
-            ret = new Rectangle((int)Math.Round(x * k), (int)Math.Round(y * k), (int)Math.Round(largura * k), (int)Math.Round(altura * k));
+        {
+            var novo = new Rectangle((int)Math.Round(x * k), (int)Math.Round(y * k), (int)Math.Round(largura * k), (int)Math.Round(altura * k));
+            // Anti-tremor: diferenças de 1–2 px (arredondamento da escala do Windows, medidas repetidas da
+            // interface) não mexem na página. Cada mudança de tamanho faz o jogo refazer o layout; ida e volta
+            // de 1 px várias vezes por segundo era o "HUD tremendo".
+            if (QuaseIgual(novo, ret)) novo = ret;
+            else RegistrarMudanca(novo);
+            ret = novo;
+        }
         else
             ret = new Rectangle(Fora, 0, ret.Width > 0 ? ret.Width : 960, ret.Height > 0 ? ret.Height : 600);
         Posicionar();
         AplicarVisibilidade();
+    }
+
+    private static bool QuaseIgual(Rectangle a, Rectangle b) =>
+        Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2 && Math.Abs(a.Width - b.Width) <= 2 && Math.Abs(a.Height - b.Height) <= 2;
+
+    private readonly Queue<long> mudancas = new();
+
+    /// <summary>Diagnóstico: muitas mudanças de tamanho seguidas vão para o log (para achar outro tremor).</summary>
+    private void RegistrarMudanca(Rectangle novo)
+    {
+        var agora = Environment.TickCount64;
+        mudancas.Enqueue(agora);
+        while (mudancas.Count > 0 && agora - mudancas.Peek() > 5000) mudancas.Dequeue();
+        if (mudancas.Count == 8) motor.Log("aviso", $"conta {Id}: 8 mudanças de tamanho em 5 s (agora {novo.Width}x{novo.Height})");
     }
 
     private void Posicionar()
@@ -518,8 +542,15 @@ sealed class Pagina
         }
         if (ms.Length == 0) return null;
         if (largura == 0 || altura == 0) return ms.ToArray();
-        ms.Position = 0;
-        using var img = new Bitmap(ms);
+        // Reduzir e codificar fica fora da thread das páginas: trocar de conta (Ctrl+Tab) não espera foto nenhuma.
+        var png = ms.ToArray();
+        return await Task.Run(() => Reduzir(png, largura, altura, qualidade));
+    }
+
+    private static byte[] Reduzir(byte[] png, int largura, int altura, int qualidade)
+    {
+        using var entrada = new MemoryStream(png);
+        using var img = new Bitmap(entrada);
         using var saida = new MemoryStream();
         var fator = Math.Min(largura / (double)img.Width, altura / (double)img.Height);
         if (fator < 1)
