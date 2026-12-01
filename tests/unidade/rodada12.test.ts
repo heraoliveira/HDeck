@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import { moverNaLista, posicaoAoSoltar } from '../../src/renderer/estado/arrastar.ts'
+import { montarMotor } from '../falsos/montar-motor.ts'
+
+const ret = (x = 0) => ({ x, y: 0, largura: 400, altura: 300 })
+
+/** Liga o grupo inteiro com `n` contas e espera todas abrirem. */
+function ligarGrupo(m: ReturnType<typeof montarMotor>, n: number) {
+  const contas = Array.from({ length: n }, (_, i) => m.novaConta({ nome: `C${i}` }))
+  m.motor.ligarGrupo(m.grupoId, true, true)
+  m.relogio.avancar(n * 3000)
+  return contas
+}
+
+/** Fecha e abre o app de novo com o mesmo armazém. */
+function reabrir(m: ReturnType<typeof montarMotor>) {
+  m.motor.encerrar()
+  m.motor.iniciar()
+  m.relogio.avancar(30_000)
+}
+
+describe('pedidos de 2026-12-01 (Alt+Tab, aceleração, reabrir, ordem)', () => {
+  it('RN-033 reabrir o app liga só as contas que estavam ligadas, não o grupo todo', async () => {
+    const m = montarMotor()
+    const [a, b, c] = ligarGrupo(m, 3)
+    await m.motor.lote([b!.id, c!.id], 'desligar')
+    expect(m.motor.idsLigadas()).toEqual([a!.id])
+    reabrir(m)
+    expect(m.motor.idsLigadas()).toEqual([a!.id])
+    expect(m.motor.listarGrupos()[0]!.ligado).toBe(true)
+    // Ligar a conta de novo também é lembrado.
+    await m.motor.lote([c!.id], 'ligar', { confirmado: true })
+    m.relogio.avancar(3000)
+    reabrir(m)
+    expect(m.motor.idsLigadas().sort()).toEqual([a!.id, c!.id].sort())
+  })
+
+  it('RN-033 contas sem registro (de antes da regra) seguem o grupo; "todos" liga tudo; conta na fila conta como ligada', () => {
+    const m = montarMotor()
+    const [a, b] = ligarGrupo(m, 2)
+    m.armazem.ligadas.clear()
+    reabrir(m)
+    expect(m.motor.idsLigadas().sort()).toEqual([a!.id, b!.id].sort())
+    m.motor.desligarConta(b!.id)
+    m.motor.alterarConfig('geral.restaurarAoAbrir', 'todos')
+    reabrir(m)
+    expect(m.motor.idsLigadas().sort()).toEqual([a!.id, b!.id].sort())
+    // Fechou com a conta ainda esperando a vez de abrir (RN-032): volta ligada.
+    m.motor.alterarConfig('geral.restaurarAoAbrir', 'ligados')
+    m.motor.ligarGrupo(m.grupoId, false)
+    m.motor.ligarGrupo(m.grupoId, true, true)
+    m.relogio.avancar(0)
+    expect(m.motor.pendentesDeLigar()).toHaveLength(1)
+    reabrir(m)
+    expect(m.motor.idsLigadas()).toHaveLength(2)
+  })
+
+  it('RN-033 depois de um erro (RN-070) também volta só com as contas que estavam ligadas', async () => {
+    const m = montarMotor({ config: {} })
+    const [a, b] = ligarGrupo(m, 2)
+    await m.motor.lote([a!.id], 'desligar')
+    m.motor.alterarConfig('geral.restaurarAoAbrir', 'nenhum')
+    m.motor.encerrar()
+    m.motor.iniciar({ reaberto: true })
+    m.relogio.avancar(10_000)
+    expect(m.motor.idsLigadas()).toEqual([b!.id])
+  })
+
+  it('RN-177 Alt+Tab: o teclado vai para a conta ativa ao vivo daquela janela; foto, diálogo ou outra janela não', () => {
+    const m = montarMotor()
+    const [a, b] = ligarGrupo(m, 2)
+    m.motor.definirEspacos('principal', [
+      { contaId: a!.id, retangulo: ret(0), tipo: 'conta' },
+      { contaId: b!.id, retangulo: ret(400), tipo: 'conta' },
+    ])
+    m.motor.ativar(a!.id)
+    expect(m.motor.contaParaTeclado('principal')).toBe(a!.id)
+    expect(m.motor.contaParaTeclado('grupo:outro')).toBeNull()
+    // Com diálogo aberto as contas viram foto (RN-044): o teclado fica na interface.
+    m.motor.definirDialogo(true)
+    expect(m.motor.contaParaTeclado('principal')).toBeNull()
+    m.motor.definirDialogo(false)
+    // Conta solta: a janela dela é só a conta.
+    m.motor.soltar(b!.id)
+    m.motor.definirEspacos(`solta:${b!.id}`, [{ contaId: b!.id, retangulo: ret(), tipo: 'conta' }])
+    expect(m.motor.contaParaTeclado(`solta:${b!.id}`)).toBe(b!.id)
+    expect(m.motor.contaParaTeclado('solta:nao-existe')).toBeNull()
+    m.motor.desligarConta(a!.id)
+    expect(m.motor.contaParaTeclado('principal')).toBeNull()
+  })
+
+  it('RN-020 aceleração por hardware: conta nova vem desligada; editar liga e é guardado', () => {
+    const m = montarMotor()
+    const c = m.novaConta()
+    expect(c.aceleracaoHardware).toBe(false)
+    expect(m.motor.editarConta(c.id, { aceleracaoHardware: true })).toBe(true)
+    expect(m.armazem.contas.get(c.id)?.aceleracaoHardware).toBe(true)
+    // Duplicar leva a configuração (RN-016).
+    expect(m.motor.duplicar(c.id)?.aceleracaoHardware).toBe(true)
+  })
+
+  it('RN-036 arrastar dentro do grupo muda a ordem sem pedir confirmação', () => {
+    const m = montarMotor()
+    const [a, b, c] = ligarGrupo(m, 3)
+    // Na barra lateral: soltar a C antes da A (posição 0); a B depois da C (posição 3 da lista com ela).
+    const lista = () => m.motor.snapshot().contas.filter((x) => x.grupoId === m.grupoId)
+    expect(m.motor.moverConta(c!.id, m.grupoId, posicaoAoSoltar(lista(), c!.id, 0))).toBe(true)
+    expect(lista().map((x) => x.id)).toEqual([c!.id, a!.id, b!.id])
+    m.motor.moverConta(c!.id, m.grupoId, posicaoAoSoltar(lista(), c!.id, 3))
+    expect(lista().map((x) => x.id)).toEqual([a!.id, b!.id, c!.id])
+    // A ordem fica guardada e as contas continuam ligadas.
+    expect(m.armazem.contas.get(c!.id)?.ordem).toBe(2)
+    expect(m.motor.idsLigadas()).toHaveLength(3)
+  })
+
+  it('RN-036 posição ao soltar e ordem dos grupos', () => {
+    const l = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    expect(posicaoAoSoltar(l, 'a', 0)).toBe(0)
+    expect(posicaoAoSoltar(l, 'a', 2)).toBe(1)
+    expect(posicaoAoSoltar(l, 'a', 3)).toBe(2)
+    expect(posicaoAoSoltar(l, 'c', 0)).toBe(0)
+    expect(posicaoAoSoltar(l, 'c', 9999)).toBe(2)
+    expect(posicaoAoSoltar(l, 'x', 9999)).toBe(3)
+    expect(posicaoAoSoltar(l, 'x', -1)).toBe(0)
+    expect(moverNaLista(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'c', 'a'])
+    expect(moverNaLista(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b'])
+    expect(moverNaLista(['a', 'b', 'c'], 'b', 'b')).toEqual(['a', 'b', 'c'])
+    expect(moverNaLista(['a', 'b'], 'x', 'a')).toEqual(['a', 'b'])
+  })
+})

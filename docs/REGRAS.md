@@ -35,22 +35,23 @@
 - **RN-011** A sessão de uma conta sobrevive a fechar o app, reiniciar o PC e atualizar o HDeck. (D)
 - **RN-012** Uma conta pertence a exatamente um grupo e a um jogo (do catálogo ou criado pelo usuário). (P)
 - **RN-013** Ao adicionar uma conta por URL, o domínio sugere o jogo do catálogo; o usuário pode trocar. (P)
-- **RN-014** Uma conta tem: nome, cor, ícone, grupo, ordem, URL, zoom, som ligado/desligado, política fora da tela, lives, notas. (P)
+- **RN-014** Uma conta tem: nome, cor, ícone, grupo, ordem, URL, zoom, som ligado/desligado, política fora da tela, lives, notas, aceleração por hardware (RN-020). (P; alterada D 2026-12-01)
 - **RN-015** Apagar uma conta pede confirmação; "apagar também os dados de login" apaga a sessão dela do disco. Sem essa opção, só a conta some da lista e a sessão é apagada também (não existe sessão órfã). (P)
 - **RN-016** "Duplicar configuração" cria conta nova com o mesmo jogo e ajustes e **sessão nova e vazia**. (P)
 - **RN-017** Uma conta está sempre em um destes estados: desligada, carregando, ativa, econômica, escondida, caída, recarregando, travada, com aviso, erro. O estado aparece no cartão da conta. (P)
 - **RN-018** A conta fica no link em que está: recarregar, otimizar, reabrir o app ou religar a conta voltam ao último link do jogo (o endereço cadastrado só vale na primeira vez, no "Início" e depois de limpar os dados). Um link de outro domínio (login de terceiros) não conta. (P; alterada D 2026-11-27)
 - **RN-019** Conta solta em janela própria continua a mesma página, sem recarregar; fechar a janela devolve a conta ao grupo. A janela lembra monitor, posição e tamanho. (R)
+- **RN-020** **Aceleração por hardware** em cada conta (desligada; as contas que já existiam também ficam desligadas): ligada, a página desenha com a placa de vídeo (jogo mais fluido, mais memória de vídeo); desligada, desenha pelo processador (sem processo de GPU para essas contas). Fica na edição da conta. Conta nova já abre do jeito escolhido; numa conta que já abriu desde que o HDeck abriu, a troca vale ao reiniciar o HDeck. O login da conta não se perde na troca. (D, 2026-12-01)
 
 ## 3. Grupos
 
 - **RN-030** Grupo ligado = contas carregadas; grupo desligado = nenhuma conta dele na memória. Grupo novo já vem ligado. (R; alterada D 2026-11-27)
 - **RN-031** "Trocar para este grupo" desliga todos os outros grupos e liga este. (R)
 - **RN-032** Ligar contas (abrir o app, ligar grupo, trocar grupo, voltar da suspensão) é escalonado: uma conta a cada N s (3 s). (P)
-- **RN-033** Ao abrir o app, restaura os grupos que estavam ligados (opções: todos, nenhum). (P)
+- **RN-033** Ao abrir o app, restaura os grupos que estavam ligados e, dentro deles, **só as contas que estavam ligadas**: um grupo com várias contas e só uma ligada volta só com ela (opções: todos, que liga todas as contas de todos os grupos; nenhum). Conta que esperava a vez de abrir (RN-032) conta como ligada. Contas sem registro (de antes desta regra) seguem o grupo. Vale também para a reabertura depois de um erro (RN-070) e para a volta das contas depois de um backup com sessões (RN-161). (P; alterada D 2026-12-01)
 - **RN-034** Antes de ligar contas, se o total de contas ligadas de um jogo passar do limite que o catálogo declara para ele, o app avisa e pede confirmação; não impede. (R)
 - **RN-035** Cada grupo lembra a sua visão e o seu modo de divisão. (P)
-- **RN-036** Contas podem ser arrastadas entre grupos e reordenadas; a barra lateral mostra cada grupo expansível com as contas dele. Mudar a ordem dentro do grupo não pede confirmação. (D, alterada 2026-11-27)
+- **RN-036** Contas podem ser arrastadas entre grupos e reordenadas com o mouse na barra lateral, aberta ou recolhida; a barra lateral mostra cada grupo expansível com as contas dele. A ordem vale para a lista, para o "Automático" das divisões e para Ctrl+1…9. Mudar a ordem dentro do grupo não pede confirmação; Alt+↑/↓ numa conta faz o mesmo pelo teclado; Esc cancela o arrasto; soltar não abre a conta. (D, alterada 2026-11-27 e 2026-12-01)
 - **RN-037** Cada grupo tem um endereço padrão: a conta nova do grupo começa nele, e o usuário pode trocar. Adicionar conta não pede para escolher jogo; o jogo sai do endereço. (D, 2026-11-27)
 - **RN-038** Arrastar (ou mover) uma conta para outro grupo pede confirmação. (D, 2026-11-27)
 
@@ -86,7 +87,7 @@
 - **RN-063** **Recarregar ao voltar da suspensão** (ligado): ao acordar o PC, espera a internet e recarrega as contas ligadas, escalonado. (R)
 - **RN-064** **Avisar se ficar sem receber dados** (Nunca; 1, 2, 5, 10, 30 min): só para jogos que mandam dados o tempo todo; o padrão de cada jogo vem do catálogo. (R)
 - **RN-065** Página travada por mais de 30 s recarrega (ligado). (R)
-- **RN-066** Página que fechar sozinha (erro, falta de memória) recarrega com a mesma espera da RN-061, e o motivo fica no histórico. (R)
+- **RN-066** Página que fechar sozinha (erro, falta de memória) recarrega com a mesma espera da RN-061, e o motivo fica no histórico. Se o navegador das contas inteiro cair, o motor das páginas reabre e as contas voltam com o login. (R; alterada P 2026-12-01)
 - **RN-067** Sem internet: o app espera, confere a cada 10 s e, quando volta, recarrega só as contas que caíram. (R)
 - **RN-068** Site fora do ar (falha ao carregar ou erro do servidor): mesma espera da RN-061 e aviso. (R)
 - **RN-069** Toda queda, recarga, travamento e volta fica registrada no histórico da conta. (R)
@@ -165,6 +166,7 @@
 - **RN-173** Atualizações baixam sozinhas e são aplicadas ao fechar ou em "Reiniciar agora"; o app nunca reinicia sozinho com contas ligadas. (P)
 - **RN-174** Toda configuração vale na hora, salvo as marcadas "vale ao reiniciar". (P)
 - **RN-175** A busca das Configurações encontra pelo título, pela descrição e por palavras-chave. (R)
+- **RN-177** Ao voltar para o HDeck (Alt+Tab, barra de tarefas), o teclado vai direto para o jogo da conta ativa que está ao vivo naquela janela: a primeira tecla (ex.: "B" do inventário) já chega ao jogo, sem clique. Não vale com um diálogo aberto, com o cursor num campo de texto da interface ou quando a volta foi por um clique na interface. Na janela solta, vai para a conta dela. (D, 2026-12-01)
 - **RN-176** Atalhos padrão: Ctrl+1…9 (conta), Ctrl+Tab (próxima), F5 (recarregar conta), Ctrl+Shift+R (recarregar grupo), Ctrl+M (som da conta), Ctrl+E (modo econômico), Ctrl+K (paleta), Ctrl+, (configurações), F11 (tela cheia da conta), Ctrl+L (preencher login), Ctrl+Alt+1…9 (grupo). Todos editáveis; valem também com o foco dentro de uma conta. Trocar de conta pelo teclado já deixa a conta pronta para jogar (o teclado vai para ela, sem clique). (R/P; alterada D 2026-11-28)
 
 ## 16. Ações em lote
@@ -185,6 +187,7 @@
 - [ ] MEDICOES.md atualizado se a mudança mexe em desempenho.
 
 ## Histórico
+- 2026-12-01 · v7 · pedidos da dona: RN-020 nova (aceleração por hardware por conta, desligada), RN-177 nova (Alt+Tab volta para o jogo); RN-014, RN-033 (reabre só as contas que estavam ligadas) e RN-036 (arrastar com o mouse, também recolhida, e Alt+↑/↓) alteradas; RN-066 (navegador das contas caiu) alterada na revisão.
 - 2026-11-28 · v6 · pedidos da dona: RN-092 nova (nada aberto escondido); RN-154 (todo login no motor do Edge) e RN-008 (painéis recolhidos) alteradas.
 - 2026-11-28 · v5 · pedidos da dona: RN-008 (personalizável), RN-045 (detalhamento), RN-051 (conta segue o grupo), RN-052 (5 s, foto proporcional), RN-058 (Otimizar sozinho por conta, por tempo ou RAM), RN-080 (janela de lives e links), RN-112 (avisos lidos ao abrir) e RN-176 (trocar de conta já foca) alteradas.
 - 2026-11-27 · v4 · pedidos da dona: RN-030 (grupo novo ligado), RN-051/052 (Economizar padrão, foto não desenha entre fotos), RN-111 (avisos discretos), RN-154 e RN-002 (identidade Edge desde o início) e RN-007 (teclado volta à interface) alteradas.

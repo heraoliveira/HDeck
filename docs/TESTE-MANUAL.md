@@ -41,6 +41,10 @@ Execução de 2026-11-26 (assistente, no PC da dona, sem contas reais): os itens
 | 32 | Painel direito personalizado | Personalizar: tirar e pôr blocos e botões, arrastar a ordem; fechar e abrir o app mantém | ⏳ dona |
 | 33 | Lives pelo jogo | Clicar numa live da Twitch/Kick dentro do jogo: abre na janela de lives, na conta certa | ⏳ dona |
 | 34 | Miniaturas | "Principal + miniaturas": cada miniatura mostra a tela inteira do jogo, reduzida | ⏳ dona |
+| 35 | Alt+Tab volta para o jogo (RN-177) | Jogar, Alt+Tab para outro programa, Alt+Tab de volta e apertar "B" (inventário) sem clicar: o jogo abre o inventário. Com o cursor num campo de texto do HDeck, o campo continua recebendo o texto | ⏳ dona |
+| 36 | Aceleração por hardware (RN-020) | Editar uma conta, ligar "Aceleração por hardware", reiniciar o HDeck: a conta volta **logada** e mais fluida; o Gerenciador de Tarefas mostra um processo de GPU do Edge a mais. Desligar e reiniciar: continua logada | ⏳ dona |
+| 37 | Reabrir só as ligadas (RN-033) | Grupo com 3 contas, desligar 2, fechar e abrir o HDeck: só a que estava ligada abre | ⏳ dona |
+| 38 | Arrastar contas (RN-036) | Na barra lateral (aberta e recolhida), arrastar uma conta para cima e para baixo no grupo: a ordem muda na hora, sem perguntar; para outro grupo, pergunta | ⏳ dona |
 
 ## Observações
 - A contagem real do tempo assistido (item 8) é o maior risco: se não contar com a página offscreen, trocar para o plano B do ADR 0004.

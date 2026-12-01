@@ -2,6 +2,11 @@
 
 ## Próxima versão
 
+- Alt+Tab de volta para o HDeck já deixa o jogo pronto para as teclas (sem precisar clicar nele antes).
+- Aceleração por hardware em cada conta (na edição da conta), desligada por padrão: ligada, o jogo fica mais fluido.
+- Ao reabrir o HDeck, um grupo volta só com as contas que estavam ligadas, não com todas.
+- Arrastar contas na barra lateral (aberta ou recolhida) para mudar a ordem dentro do grupo; Alt+↑/↓ também.
+- Se o navegador das contas cair, ele volta sozinho com as contas logadas.
 - Barra dos grupos recolhida: as miniaturas das contas ficam na cor do grupo.
 - Ctrl+Tab mais rápido: a foto da conta que sai espera a troca terminar, a foto é processada fora da thread das páginas e o teclado vai direto para a conta nova.
 - Lives: o botão da lista desliga de verdade; live clicada no jogo abre a janela já nela; a janela lembra o tamanho; RAM/CPU das lives somam na conta e aparecem por live no painel direito.

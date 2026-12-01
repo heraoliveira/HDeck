@@ -5,9 +5,9 @@ using Microsoft.Web.WebView2.Core;
 namespace HDeck.Motor;
 
 /// <summary>
-/// Recebe os pedidos do HDeck e os despacha às páginas. Um único ambiente WebView2 (um processo
-/// do navegador, GPU e rede compartilhados); cada conta tem o próprio perfil (cookies, armazenamento
-/// e cache separados), que é o equivalente à partição de antes.
+/// Recebe os pedidos do HDeck e os despacha às páginas. Um navegador WebView2 sem GPU para as contas
+/// e, só se alguma conta ligar a aceleração por hardware (RN-020), outro com GPU (ver Ambientes); cada
+/// conta tem o próprio perfil (cookies, armazenamento e cache separados).
 /// </summary>
 sealed class Motor
 {
@@ -15,7 +15,7 @@ sealed class Motor
     private readonly Dictionary<string, Pagina> paginas = new();
     private readonly Dictionary<long, TaskCompletionSource<JsonNode?>> perguntas = new();
     private long proximaPergunta;
-    private CoreWebView2Environment? env;
+    private readonly Ambientes ambientes;
     private Form? oculta;
     private bool encerrando;
 
@@ -31,6 +31,12 @@ sealed class Motor
     public Motor(Saida saida)
     {
         this.saida = saida;
+        ambientes = new Ambientes(this);
+        ambientes.NavegadorSaiu += (_, e) =>
+        {
+            if (encerrando) return;
+            saida.Enviar(new JsonObject { ["ev"] = "navegadorSaiu", ["motivo"] = e.BrowserProcessExitKind.ToString() });
+        };
         // O Electron pode recriar as filhas dele (redimensionar, tela cheia): a cada 1 s as contas voltam para cima.
         ordem.Tick += (_, _) =>
         {
@@ -39,7 +45,8 @@ sealed class Motor
         ordem.Start();
     }
 
-    public CoreWebView2Environment Env => env ?? throw new InvalidOperationException("motor não iniciado");
+    /// <summary>Navegador em que um perfil está aberto (pop-ups e logins abrem no mesmo da conta).</summary>
+    public CoreWebView2Environment EnvDoPerfil(string perfil) => ambientes.DoPerfil(perfil);
 
     public void Evento(string ev, string conta, JsonObject? dados = null)
     {
@@ -121,19 +128,8 @@ sealed class Motor
         {
             case "iniciar":
             {
-                var op = new CoreWebView2EnvironmentOptions(S(m, "argumentos"))
-                {
-                    AreBrowserExtensionsEnabled = false,
-                    IsCustomCrashReportingEnabled = true,
-                    EnableTrackingPrevention = true,
-                };
                 Teste = B(m, "teste");
-                env = await CoreWebView2Environment.CreateAsync(null, S(m, "pasta"), op);
-                env.BrowserProcessExited += (_, e) =>
-                {
-                    if (encerrando) return;
-                    saida.Enviar(new JsonObject { ["ev"] = "navegadorSaiu", ["motivo"] = e.BrowserProcessExitKind.ToString() });
-                };
+                var env = await ambientes.Iniciar(S(m, "pasta"), S(m, "argumentos"));
                 return new JsonObject { ["versao"] = env.BrowserVersionString };
             }
             case "criar":
@@ -146,10 +142,19 @@ sealed class Motor
                     Zoom = D(m, "zoom", 1),
                     Notificacoes = B(m, "notificacoes"),
                 };
+                var querGpu = B(m, "aceleracao");
+                var comGpu = false;
+                // RN-020: escolhe o navegador (com ou sem GPU) e monta. Os pedidos seguintes da página
+                // (exibir, vigiar…) esperam por "Pronta", que cobre as duas etapas.
+                async Task Abrir()
+                {
+                    (p.Env, comGpu) = await ambientes.ParaConta(Pagina.PerfilDa(id), querGpu);
+                    await p.Montar();
+                }
                 paginas[id] = p;
                 try
                 {
-                    p.Pronta = p.Montar();
+                    p.Pronta = Abrir();
                     await p.Pronta;
                 }
                 catch
@@ -158,7 +163,7 @@ sealed class Motor
                     throw;
                 }
                 p.Carregar(S(m, "url"));
-                return null;
+                return new JsonObject { ["aceleracao"] = comGpu };
             }
             case "atalhos":
                 Atalhos.Clear();
@@ -193,7 +198,9 @@ sealed class Motor
                 // Os cookies dos domínios pedidos voltam ao HDeck a cada página carregada (para a sessão das lives).
                 var chave = S(m, "chave");
                 var dominios = m["dominios"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
-                var jan = new JanelaPopup(this, S(m, "perfil"), null, 520, 760)
+                var perfilLogin = S(m, "perfil");
+                await ambientes.OndeEsta(perfilLogin);
+                var jan = new JanelaPopup(this, perfilLogin, null, 520, 760)
                 {
                     AoCarregar = async w =>
                     {
@@ -223,12 +230,13 @@ sealed class Motor
                 Win32.DevolverTeclado(Hwnd(S(m, "janela")));
                 return null;
             case "metricas":
-                return await metricas.Coletar(env, paginas.Values, m["pids"]?.AsArray().Select(x => x!.GetValue<int>()) ?? []);
+                return await metricas.Coletar(ambientes.Todos(), paginas.Values, m["pids"]?.AsArray().Select(x => x!.GetValue<int>()) ?? []);
             case "processos":
             {
                 var lista = new JsonArray();
-                foreach (var info in Env.GetProcessInfos())
-                    lista.Add(new JsonObject { ["pid"] = info.ProcessId, ["tipo"] = info.Kind.ToString() });
+                foreach (var e in ambientes.Todos())
+                    foreach (var info in e.GetProcessInfos())
+                        lista.Add(new JsonObject { ["pid"] = info.ProcessId, ["tipo"] = info.Kind.ToString() });
                 return lista;
             }
         }
@@ -281,6 +289,10 @@ sealed class Motor
             case "focar":
                 // O teclado vai para a página (Ctrl+Tab e Ctrl+1…9 deixam a conta pronta para jogar).
                 pg.Focar();
+                // RN-177: no Alt+Tab o Electron pode pegar o foco de volta logo depois de ativar a janela.
+                // Confere uma vez e insiste, para a primeira tecla já chegar ao jogo.
+                await Task.Delay(150);
+                if (Win32.DonoDoTeclado(pg.Pai) == "interface") pg.Focar();
                 return null;
         }
         throw new InvalidOperationException($"pedido desconhecido: {cmd}");
@@ -290,9 +302,11 @@ sealed class Motor
     private async Task ApagarPerfil(string conta)
     {
         if (paginas.Remove(conta, out var aberta)) aberta.Fechar();
-        var op = Env.CreateCoreWebView2ControllerOptions();
-        op.ProfileName = Pagina.PerfilDa(conta);
-        var c = await Env.CreateCoreWebView2ControllerAsync(JanelaOculta, op);
+        var perfilConta = Pagina.PerfilDa(conta);
+        var env = await ambientes.OndeEsta(perfilConta);
+        var op = env.CreateCoreWebView2ControllerOptions();
+        op.ProfileName = perfilConta;
+        var c = await env.CreateCoreWebView2ControllerAsync(JanelaOculta, op);
         var perfil = c.CoreWebView2.Profile;
         await perfil.ClearBrowsingDataAsync();
         c.Close();
@@ -307,39 +321,44 @@ sealed class Motor
         encerrado = true;
         encerrando = true;
         foreach (var t in perguntas.Values) t.TrySetResult(null);
-        var navegador = env != null ? (int?)TryPid() : null;
+        var navegadores = Pids();
         // Regra: nada fica aberto escondido. Pop-ups e janelas de login fecham junto com o motor.
         foreach (var f in Application.OpenForms.OfType<JanelaPopup>().ToList()) f.Close();
         foreach (var p in paginas.Values) p.Fechar();
         paginas.Clear();
         // Fechar a última página encerra o navegador, que grava cookies e armazenamento no disco (RN-011).
-        if (navegador is int pid)
+        await Task.WhenAll(navegadores.Select(pid => Task.Run(() =>
         {
             try
             {
                 using var proc = System.Diagnostics.Process.GetProcessById(pid);
-                await Task.Run(() => proc.WaitForExit(8000));
+                proc.WaitForExit(8000);
             }
             catch
             {
                 // já saiu
             }
-        }
+        })));
         Application.ExitThread();
     }
 
-    private int? TryPid()
+    /// <summary>Processo principal de cada navegador aberto (para esperar ele gravar e sair).</summary>
+    private List<int> Pids()
     {
-        try
+        var lista = new List<int>();
+        foreach (var e in ambientes.Todos())
         {
-            foreach (var i in Env.GetProcessInfos())
-                if (i.Kind == CoreWebView2ProcessKind.Browser) return i.ProcessId;
+            try
+            {
+                foreach (var i in e.GetProcessInfos())
+                    if (i.Kind == CoreWebView2ProcessKind.Browser) lista.Add(i.ProcessId);
+            }
+            catch
+            {
+                // sem processos
+            }
         }
-        catch
-        {
-            // sem processos
-        }
-        return null;
+        return lista;
     }
 }
 

@@ -83,7 +83,7 @@ sealed class Metricas
         }
     }
 
-    public async Task<JsonObject> Coletar(CoreWebView2Environment? env, IEnumerable<Pagina> paginas, IEnumerable<int> pidsElectron)
+    public async Task<JsonObject> Coletar(IEnumerable<CoreWebView2Environment> envs, IEnumerable<Pagina> paginas, IEnumerable<int> pidsElectron)
     {
         var processos = new JsonArray();
         var porConta = new JsonObject();
@@ -100,9 +100,12 @@ sealed class Metricas
                 porConta[conta] = new JsonObject { ["ramMb"] = m["ramMb"]!.DeepClone(), ["cpuPct"] = m["cpuPct"]!.DeepClone() };
             }
         }
-        if (env != null)
+        foreach (var env in envs)
         {
-            var quadroDaConta = paginas.Where(p => p.FrameId != 0).ToDictionary(p => p.FrameId, p => p.Id);
+            // Os ids de quadro só valem dentro de um navegador (RN-020: pode haver dois).
+            var quadroDaConta = new Dictionary<uint, string>();
+            foreach (var p in paginas)
+                if (p.FrameId != 0 && p.Env == env) quadroDaConta[p.FrameId] = p.Id;
             foreach (var info in await env.GetProcessExtendedInfosAsync())
             {
                 var pid = info.ProcessInfo.ProcessId;

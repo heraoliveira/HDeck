@@ -1,3 +1,5 @@
+> **Cópia congelada da fundação (2026-11-26).** O livro de regras que vale é [`docs/REGRAS.md`](../docs/REGRAS.md): é ele que o `pnpm regras` confere e que recebe as regras novas. Este arquivo fica só como registro do pedido original.
+
 # HDeck · Livro de regras de negócio
 
 > Fonte única do que o HDeck **faz**. O prompt-mestre (`estrutura/prompt-hdeck-v2.md`) diz **como** construir.

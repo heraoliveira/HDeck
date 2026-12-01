@@ -2,7 +2,7 @@
 
 > Gerado por `pnpm regras`. Não editar à mão.
 
-Regras ativas: 103 · com teste: 103
+Regras ativas: 105 · com teste: 105
 
 | RN | Regra | Testes |
 |---|---|---|
@@ -20,24 +20,25 @@ Regras ativas: 103 · com teste: 103
 | RN-013 | Ao adicionar uma conta por URL, o domínio sugere o jogo do catálogo; o usuário pode trocar… | tests/unidade/contas.test.ts<br>tests/unidade/motor-casos.test.ts |
 | RN-014 | Uma conta tem: nome, cor, ícone, grupo, ordem, URL, zoom, som ligado/desligado, política f… | tests/unidade/contas.test.ts<br>tests/unidade/motor-casos.test.ts |
 | RN-015 | Apagar uma conta pede confirmação; "apagar também os dados de login" apaga a sessão dela d… | tests/integracao/adaptadores-node.test.ts<br>tests/unidade/motor.test.ts |
-| RN-016 | "Duplicar configuração" cria conta nova com o mesmo jogo e ajustes e **sessão nova e vazia… | tests/unidade/contas.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
+| RN-016 | "Duplicar configuração" cria conta nova com o mesmo jogo e ajustes e **sessão nova e vazia… | tests/unidade/contas.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada12.test.ts |
 | RN-017 | Uma conta está sempre em um destes estados: desligada, carregando, ativa, econômica, escon… | tests/componentes/interface.test.ts<br>tests/unidade/estado.test.ts<br>tests/unidade/motor.test.ts |
 | RN-018 | A conta fica no link em que está: recarregar, otimizar, reabrir o app ou religar a conta v… | tests/integracao/adaptadores-node.test.ts<br>tests/unidade/contas.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada2.test.ts |
 | RN-019 | Conta solta em janela própria continua a mesma página, sem recarregar; fechar a janela dev… | tests/e2e/contas.spec.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
+| RN-020 | **Aceleração por hardware** em cada conta (desligada; as contas que já existiam também fic… | tests/componentes/interface.test.ts<br>tests/integracao/adaptadores-node.test.ts<br>tests/unidade/rodada12.test.ts |
 | RN-030 | Grupo ligado = contas carregadas; grupo desligado = nenhuma conta dele na memória. Grupo n… | tests/unidade/motor.test.ts<br>tests/unidade/rodada2.test.ts |
 | RN-031 | "Trocar para este grupo" desliga todos os outros grupos e liga este. (R)… | tests/e2e/contas.spec.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
-| RN-032 | Ligar contas (abrir o app, ligar grupo, trocar grupo, voltar da suspensão) é escalonado: u… | tests/e2e/contas.spec.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/shared.test.ts |
-| RN-033 | Ao abrir o app, restaura os grupos que estavam ligados (opções: todos, nenhum). (P)… | tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/shared.test.ts |
+| RN-032 | Ligar contas (abrir o app, ligar grupo, trocar grupo, voltar da suspensão) é escalonado: u… | tests/e2e/contas.spec.ts<br>tests/e2e/pedidos-1201.spec.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada12.test.ts<br>tests/unidade/shared.test.ts |
+| RN-033 | Ao abrir o app, restaura os grupos que estavam ligados e, dentro deles, **só as contas que… | tests/e2e/pedidos-1201.spec.ts<br>tests/integracao/adaptadores-node.test.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada12.test.ts<br>tests/unidade/shared.test.ts |
 | RN-034 | Antes de ligar contas, se o total de contas ligadas de um jogo passar do limite que o catá… | tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts |
 | RN-035 | Cada grupo lembra a sua visão e o seu modo de divisão. (P)… | tests/unidade/motor.test.ts |
-| RN-036 | Contas podem ser arrastadas entre grupos e reordenadas; a barra lateral mostra cada grupo … | tests/componentes/interface.test.ts<br>tests/unidade/contas.test.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
+| RN-036 | Contas podem ser arrastadas entre grupos e reordenadas com o mouse na barra lateral, abert… | tests/componentes/interface.test.ts<br>tests/e2e/pedidos-1201.spec.ts<br>tests/unidade/contas.test.ts<br>tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada12.test.ts |
 | RN-037 | Cada grupo tem um endereço padrão: a conta nova do grupo começa nele, e o usuário pode tro… | tests/componentes/interface.test.ts<br>tests/e2e/paineis.spec.ts<br>tests/unidade/rodada2.test.ts |
 | RN-038 | Arrastar (ou mover) uma conta para outro grupo pede confirmação. (D, 2026-11-27)… | tests/componentes/interface.test.ts<br>tests/e2e/paineis.spec.ts |
 | RN-040 | Visões: Grade, Principal + miniaturas, Foco (abas) e Painel. (R)… | tests/e2e/fumaca.spec.ts<br>tests/unidade/layout.test.ts |
 | RN-041 | Divisões: 1, 2 lado a lado, 2 empilhadas, 1+2, 1+3, 2×2, 3×2, 3×3, 4×4 e Personalizada. Ca… | tests/componentes/interface.test.ts<br>tests/e2e/contas.spec.ts<br>tests/unidade/layout.test.ts<br>tests/unidade/rodada2.test.ts |
 | RN-042 | Espaços nunca se sobrepõem e sempre cabem na área disponível, em qualquer tamanho de janel… | tests/e2e/contas.spec.ts<br>tests/unidade/layout.test.ts |
 | RN-043 | A conta ativa tem a borda destacada. Clicar numa conta a torna ativa. (R)… | tests/componentes/interface.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada2.test.ts |
-| RN-044 | Ao abrir um diálogo por cima das contas, elas aparecem como foto e continuam rodando; ao f… | tests/e2e/contas.spec.ts<br>tests/unidade/motor.test.ts |
+| RN-044 | Ao abrir um diálogo por cima das contas, elas aparecem como foto e continuam rodando; ao f… | tests/e2e/contas.spec.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada12.test.ts |
 | RN-045 | Painel: estado, tempo online, quedas do dia, recargas, último dado recebido, RAM, CPU e li… | tests/e2e/paineis.spec.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/ping-painel-cofre.test.ts<br>tests/unidade/rodada11.test.ts |
 | RN-050 | Conta com política "Manter farmando" roda a 100% (timers, animações e rede) com a janela m… | tests/e2e/contas.spec.ts<br>tests/provas/webview2.spec.ts<br>tests/unidade/economia.test.ts<br>tests/unidade/motor.test.ts |
 | RN-051 | A política fora da tela é por jogo, no menu "⋯" do grupo: "Economizar" (padrão) ou "Manter… | tests/e2e/contas.spec.ts<br>tests/unidade/economia.test.ts<br>tests/unidade/motor.test.ts |
@@ -58,7 +59,7 @@ Regras ativas: 103 · com teste: 103
 | RN-067 | Sem internet: o app espera, confere a cada 10 s e, quando volta, recarrega só as contas qu… | tests/unidade/motor.test.ts<br>tests/unidade/saude.test.ts |
 | RN-068 | Site fora do ar (falha ao carregar ou erro do servidor): mesma espera da RN-061 e aviso. (… | tests/unidade/motor.test.ts<br>tests/unidade/saude.test.ts |
 | RN-069 | Toda queda, recarga, travamento e volta fica registrada no histórico da conta. (R)… | tests/unidade/motor.test.ts<br>tests/unidade/saude.test.ts |
-| RN-070 | Se a interface do HDeck cair, ela volta sozinha sem recarregar as contas. Se o app fechar … | tests/e2e/contas.spec.ts<br>tests/unidade/ping-painel-cofre.test.ts |
+| RN-070 | Se a interface do HDeck cair, ela volta sozinha sem recarregar as contas. Se o app fechar … | tests/e2e/contas.spec.ts<br>tests/unidade/ping-painel-cofre.test.ts<br>tests/unidade/rodada12.test.ts |
 | RN-080 | Uma conta pode ter várias lives (Twitch ou Kick + canal). O botão "Lives" aparece nas cont… | tests/e2e/janelas.spec.ts<br>tests/e2e/recursos.spec.ts<br>tests/unidade/lives.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/rodada11.test.ts |
 | RN-081 | A live usa a sessão da própria conta: o login na Twitch/Kick é por conta e serve também ao… | tests/e2e/janelas.spec.ts<br>tests/e2e/recursos.spec.ts<br>tests/unidade/lives.test.ts<br>tests/unidade/rodada11.test.ts |
 | RN-082 | **Lives nas contas** (ligado): liga o sistema; desligado fecha todas as lives. (R)… | tests/unidade/lives.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/shared.test.ts |
@@ -106,6 +107,7 @@ Regras ativas: 103 · com teste: 103
 | RN-173 | Atualizações baixam sozinhas e são aplicadas ao fechar ou em "Reiniciar agora"; o app nunc… | tests/integracao/atualizador.test.ts |
 | RN-174 | Toda configuração vale na hora, salvo as marcadas "vale ao reiniciar". (P)… | tests/componentes/interface.test.ts<br>tests/e2e/recursos.spec.ts<br>tests/integracao/adaptadores-node.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/shared.test.ts |
 | RN-175 | A busca das Configurações encontra pelo título, pela descrição e por palavras-chave. (R)… | tests/componentes/interface.test.ts<br>tests/e2e/recursos.spec.ts<br>tests/unidade/shared.test.ts |
+| RN-177 | Ao voltar para o HDeck (Alt+Tab, barra de tarefas), o teclado vai direto para o jogo da co… | tests/e2e/pedidos-1201.spec.ts<br>tests/unidade/rodada12.test.ts |
 | RN-176 | Atalhos padrão: Ctrl+1…9 (conta), Ctrl+Tab (próxima), F5 (recarregar conta), Ctrl+Shift+R … | tests/componentes/interface.test.ts<br>tests/unidade/shared.test.ts |
 | RN-180 | Disponíveis por grupo, por seleção no Painel e na paleta: recarregar, recarregar sem cache… | tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
 | RN-181 | Ações em lote que carregam páginas seguem o escalonamento da RN-032 e mostram o progresso.… | tests/unidade/fila-grupos.test.ts<br>tests/unidade/motor.test.ts |

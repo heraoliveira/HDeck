@@ -36,6 +36,8 @@ export type DependenciasWebView2 = {
   aoTecla: (texto: string) => void
   /** Link da Twitch ou da Kick clicado no jogo: vira live da conta (devolve true se era live). */
   aoLinkDeLive: (contaId: string, url: string) => boolean
+  /** Clique ou tecla dentro de uma conta: o teclado está no jogo (RN-177). */
+  aoUsar?: () => void
 }
 
 /** Identificador nativo (HWND) da janela, em texto, para o motor pendurar a página nela. */
@@ -91,6 +93,8 @@ class PaginaWebView2 implements PaginaConta {
       mudo: this.mudo,
       zoom: this.zoom,
       notificacoes: this.d.notificacoes(this.conta.id),
+      // RN-020: navegador com ou sem placa de vídeo (o motor decide se dá para trocar agora).
+      aceleracao: this.conta.aceleracaoHardware,
     })
     if (this.estrangular) this.d.motor.enviar('estrangular', { conta: this.conta.id, valor: true })
     if (this.vigiando) this.d.motor.enviar('vigiar', { conta: this.conta.id, valor: true })
@@ -154,6 +158,7 @@ class PaginaWebView2 implements PaginaConta {
         ev.dadoRecebido(e.ws == null ? null : String(e.ws))
         break
       case 'uso':
+        this.d.aoUsar?.()
         ev.interagiu()
         break
       case 'tecla':

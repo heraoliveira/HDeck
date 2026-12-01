@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LINHAS } from '../../src/shared/configuracoes/catalogo.ts'
 import { estadosConta } from '../../src/shared/tipos/dominio.ts'
@@ -225,5 +225,99 @@ describe('painéis no estilo do app', () => {
     expect(grupo.textContent).toContain('Alfa')
     expect(grupo.textContent).toContain('Beta')
     expect(grupo.textContent).toContain('Nova conta')
+  })
+
+  it('RN-036 arrastar com o mouse muda a ordem no grupo sem confirmação; Alt+↓ também', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    const b = m.novaConta({ nome: 'Beta' })
+    const c = m.novaConta({ nome: 'Gama' })
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    const tela = within(render(BarraLateral).container)
+    const linha = (nome: string) => tela.getByTitle(nome).closest('li')!
+    // happy-dom não calcula layout: o mouse "está" sobre a linha da Alfa, na metade de cima.
+    const sob = vi.spyOn(document, 'elementFromPoint').mockReturnValue(linha('Alfa'))
+    await fireEvent.pointerDown(linha('Gama'), { button: 0, clientX: 10, clientY: 100, pointerType: 'mouse' })
+    // Um tremido de 2 px é clique, não arrasto.
+    await fireEvent.pointerMove(window, { clientX: 11, clientY: 101, buttons: 1, pointerType: 'mouse' })
+    expect(linha('Gama').classList.contains('arrastada')).toBe(false)
+    await fireEvent.pointerMove(window, { clientX: 10, clientY: -5, buttons: 1, pointerType: 'mouse' })
+    expect(linha('Gama').classList.contains('arrastada')).toBe(true)
+    expect(linha('Alfa').classList.contains('linha-antes')).toBe(true)
+    await fireEvent.pointerUp(window, { clientX: 10, clientY: -5, pointerType: 'mouse' })
+    expect(loja.dialogos).toHaveLength(0)
+    expect(chamadas.at(-1)).toEqual({
+      canal: 'contas.mover',
+      dados: { id: c.id, grupoId: m.grupoId, posicao: 0 },
+    })
+    // O botão solto não abre a conta arrastada.
+    await fireEvent.click(tela.getByTitle('Gama'))
+    expect(chamadas.some((x) => x.canal === 'contas.ativar')).toBe(false)
+    // Esc cancela no meio.
+    chamadas.length = 0
+    await fireEvent.pointerDown(linha('Alfa'), { button: 0, clientX: 10, clientY: 0, pointerType: 'mouse' })
+    await fireEvent.pointerMove(window, { clientX: 10, clientY: 40, buttons: 1, pointerType: 'mouse' })
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await fireEvent.pointerUp(window, { clientX: 10, clientY: 40, pointerType: 'mouse' })
+    expect(chamadas).toEqual([])
+    sob.mockRestore()
+    // Teclado: Alt+↓ na Alfa a põe depois da Beta.
+    await fireEvent.keyDown(tela.getByTitle('Alfa'), { key: 'ArrowDown', altKey: true })
+    expect(chamadas.at(-1)).toEqual({
+      canal: 'contas.mover',
+      dados: { id: a.id, grupoId: m.grupoId, posicao: 1 },
+    })
+    void b
+  })
+
+  it('RN-038 arrastar para outro grupo pede confirmação', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    const g = m.motor.criarGrupo('Outro')
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    const tela = within(render(BarraLateral).container)
+    const outro = tela.getByRole('region', { name: g.nome })
+    const sob = vi.spyOn(document, 'elementFromPoint').mockReturnValue(outro)
+    await fireEvent.pointerDown(tela.getByTitle('Alfa').closest('li')!, {
+      button: 0,
+      clientX: 0,
+      clientY: 0,
+      pointerType: 'mouse',
+    })
+    await fireEvent.pointerMove(window, { clientX: 0, clientY: 80, buttons: 1, pointerType: 'mouse' })
+    await fireEvent.pointerUp(window, { clientX: 0, clientY: 80, pointerType: 'mouse' })
+    sob.mockRestore()
+    expect(chamadas.some((x) => x.canal === 'contas.mover')).toBe(false)
+    expect(loja.dialogos.at(-1)).toMatchObject({ qual: 'confirmar', titulo: 'Mover conta' })
+    ;(loja.dialogos.at(-1) as { aoConfirmar: () => void }).aoConfirmar()
+    expect(chamadas.at(-1)).toEqual({ canal: 'contas.mover', dados: { id: a.id, grupoId: g.id, posicao: 0 } })
+    // O clique engolido depois de soltar só vale para aquele instante.
+    await new Promise((r) => setTimeout(r, 0))
+  })
+})
+
+const AdicionarConta = (await import('../../src/renderer/dialogos/AdicionarConta.svelte')).default
+
+describe('configuração da conta', () => {
+  it('RN-020 aceleração por hardware: desligada por padrão e editável por conta', async () => {
+    const m = preparar()
+    const c = m.novaConta({ nome: 'Alfa' })
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    const tela = within(
+      render(AdicionarConta, { aoFechar: () => {}, editar: loja.snap.contas.find((x) => x.id === c.id) })
+        .container,
+    )
+    const caixa = tela.getByRole('checkbox', { name: /Aceleração por hardware/ }) as HTMLInputElement
+    expect(caixa.checked).toBe(false)
+    caixa.checked = true
+    await fireEvent.change(caixa)
+    await fireEvent.click(tela.getByRole('button', { name: 'Salvar' }))
+    expect(chamadas.find((x) => x.canal === 'contas.editar')?.dados).toMatchObject({
+      id: c.id,
+      aceleracaoHardware: true,
+    })
   })
 })

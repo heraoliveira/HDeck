@@ -134,6 +134,9 @@ export interface Armazem {
   /** RN-018: o link em que a conta estava (null = nunca abriu; usa o endereço cadastrado). */
   ultimaUrl(contaId: string): string | null
   salvarUltimaUrl(contaId: string, url: string | null): void
+  /** RN-033: se a conta estava ligada (sem registro = segue o grupo, como antes desta regra). */
+  listarLigadas(): Record<string, boolean>
+  marcarLigada(contaId: string, ligada: boolean): void
   listarLives(): Live[]
   salvarLive(l: Live): void
   apagarLive(id: string): void

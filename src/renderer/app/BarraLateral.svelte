@@ -4,18 +4,22 @@ import type { Conta } from '@shared/tipos/dominio.ts'
 import Icone from '../componentes/Icone.svelte'
 import Interruptor from '../componentes/Interruptor.svelte'
 import { chamar } from '../estado/api.ts'
+import { LIMIAR_ARRASTO, moverNaLista, posicaoAoSoltar } from '../estado/arrastar.ts'
 import { abrirDialogo, contasDoGrupo, grupoAtual, loja } from '../estado/loja.svelte.ts'
 
 /**
  * Barra lateral (Seção 12.2): grupos expansíveis com as contas embaixo. Arrastar uma conta
- * dentro do grupo muda a ordem (RN-036); para outro grupo, pede confirmação (RN-038).
- * Clique com o botão direito ou ⋯ abre o painel do grupo ou da conta (RN-007).
+ * dentro do grupo muda a ordem (RN-036), também com a barra recolhida e com Alt+↑/↓; para outro
+ * grupo, pede confirmação (RN-038). Clique com o botão direito ou ⋯ abre o painel do grupo ou da
+ * conta (RN-007). O arrasto é por eventos de ponteiro (ver estado/arrastar.ts).
  */
 const s = $derived(loja.snap)
 const grupos = $derived([...(s?.grupos ?? [])].sort((a, b) => a.ordem - b.ordem))
 let fechados = $state<Record<string, boolean>>({})
 let arrastando: { tipo: 'conta' | 'grupo'; id: string } | null = $state(null)
 let alvo: { grupoId: string; posicao: number } | null = $state(null)
+/** Botão apertado sobre uma conta ou grupo: vira arrasto depois de andar alguns pixels. */
+let apertado: { tipo: 'conta' | 'grupo'; id: string; x: number; y: number } | null = null
 
 const estado = (id: string) => s?.estados[id]?.estado ?? 'desligada'
 const ram = (id: string) => loja.metricas?.porConta[id]?.ramMb ?? 0
@@ -64,50 +68,92 @@ function abrirConta(c: Conta) {
   loja.focoContaId = c.id
 }
 
-function comecarConta(e: DragEvent, c: Conta) {
-  arrastando = { tipo: 'conta', id: c.id }
-  e.dataTransfer?.setData('application/x-hdeck-conta', c.id)
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+function apertar(e: PointerEvent, tipo: 'conta' | 'grupo', id: string) {
+  if (e.button !== 0 || apertado) return
+  apertado = { tipo, id, x: e.clientX, y: e.clientY }
+  window.addEventListener('pointermove', mover, true)
+  window.addEventListener('pointerup', soltar, true)
+  window.addEventListener('pointercancel', cancelar, true)
+  window.addEventListener('keydown', escapar, true)
 }
-function sobreConta(e: DragEvent, grupoId: string, indice: number) {
-  if (arrastando?.tipo !== 'conta') return
+
+/** Toque ou caneta que o sistema tomou (rolagem). O mouse não cancela: quem decide é soltar o botão. */
+function cancelar(e: PointerEvent) {
+  if (e.pointerType !== 'mouse') terminar()
+}
+
+function mover(e: PointerEvent) {
+  if (!apertado) return
+  // Botão solto fora da janela: termina como se tivesse soltado aqui.
+  if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) return soltar(e)
+  if (!arrastando) {
+    if (Math.hypot(e.clientX - apertado.x, e.clientY - apertado.y) < LIMIAR_ARRASTO) return
+    arrastando = { tipo: apertado.tipo, id: apertado.id }
+  }
   e.preventDefault()
-  const b = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  alvo = { grupoId, posicao: e.clientY > b.top + b.height / 2 ? indice + 1 : indice }
+  alvo = alvoEm(e.clientX, e.clientY)
 }
-function sobreGrupo(e: DragEvent, grupoId: string) {
-  if (!arrastando) return
+
+/** Onde a conta cairia: antes da conta sob o mouse (metade de cima) ou depois (metade de baixo). */
+function alvoEm(x: number, y: number): { grupoId: string; posicao: number } | null {
+  const el = document.elementFromPoint(x, y)
+  const secao = el?.closest<HTMLElement>('[data-grupo]')
+  if (!secao?.dataset.grupo) return null
+  const grupoId = secao.dataset.grupo
+  if (arrastando?.tipo === 'grupo') return { grupoId, posicao: 0 }
+  const item = el?.closest<HTMLElement>('[data-indice]')
+  if (!item?.dataset.indice) return { grupoId, posicao: 9999 }
+  const b = item.getBoundingClientRect()
+  const i = Number(item.dataset.indice)
+  return { grupoId, posicao: y > b.top + b.height / 2 ? i + 1 : i }
+}
+
+function escapar(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
   e.preventDefault()
-  if (arrastando.tipo === 'conta' && alvo?.grupoId !== grupoId) alvo = { grupoId, posicao: 9999 }
+  terminar()
 }
+
 function terminar() {
   arrastando = null
   alvo = null
+  apertado = null
+  window.removeEventListener('pointermove', mover, true)
+  window.removeEventListener('pointerup', soltar, true)
+  window.removeEventListener('pointercancel', cancelar, true)
+  window.removeEventListener('keydown', escapar, true)
 }
 
 /** RN-036 / RN-038 */
-function soltar(e: DragEvent, grupoId: string) {
-  e.preventDefault()
+function soltar(e: PointerEvent) {
   const a = arrastando
-  const destino = alvo
+  const destino = a ? (alvoEm(e.clientX, e.clientY) ?? alvo) : null
   terminar()
-  if (!a) return
+  if (!a || !destino) return
+  // O botão solto sobre a conta não vira clique (não abre a conta que foi arrastada).
+  const engolir = (c: MouseEvent) => {
+    c.stopPropagation()
+    c.preventDefault()
+  }
+  window.addEventListener('click', engolir, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', engolir, true), 0)
   if (a.tipo === 'grupo') {
-    if (a.id === grupoId) return
-    const ids = grupos.map((g) => g.id).filter((x) => x !== a.id)
-    ids.splice(ids.indexOf(grupoId), 0, a.id)
-    void chamar('grupos.reordenar', { ids })
+    const ids = grupos.map((g) => g.id)
+    const nova = moverNaLista(ids, a.id, destino.grupoId)
+    if (nova.join() !== ids.join()) void chamar('grupos.reordenar', { ids: nova })
     return
   }
-  const c = s?.contas.find((x) => x.id === a.id)
+  moverConta(a.id, destino.grupoId, destino.posicao)
+}
+
+function moverConta(id: string, grupoId: string, alvoBruto: number) {
+  const c = s?.contas.find((x) => x.id === id)
   if (!c) return
-  const lista = contasDoGrupo(grupoId).filter((x) => x.id !== c.id)
-  let posicao = Math.min(destino?.grupoId === grupoId ? destino.posicao : lista.length, lista.length + 1)
+  const posicao = posicaoAoSoltar(contasDoGrupo(grupoId), c.id, alvoBruto)
   if (c.grupoId === grupoId) {
-    // Mesma lista: a posição de soltura conta sem a própria conta.
-    const antes = contasDoGrupo(grupoId).findIndex((x) => x.id === c.id)
-    if (antes < posicao) posicao--
-    void chamar('contas.mover', { id: c.id, grupoId, posicao: Math.max(0, posicao) })
+    // Mesmo grupo: muda a ordem sem perguntar (RN-036).
+    const atual = contasDoGrupo(grupoId).findIndex((x) => x.id === c.id)
+    if (atual !== posicao) void chamar('contas.mover', { id: c.id, grupoId, posicao })
     return
   }
   const g = s?.grupos.find((x) => x.id === grupoId)
@@ -116,12 +162,22 @@ function soltar(e: DragEvent, grupoId: string) {
     titulo: t('mover.titulo'),
     texto: t('mover.texto', { conta: c.nome, grupo: g?.nome ?? '' }),
     botao: t('mover.botao'),
-    aoConfirmar: () => void chamar('contas.mover', { id: c.id, grupoId, posicao: Math.max(0, posicao) }),
+    aoConfirmar: () => void chamar('contas.mover', { id: c.id, grupoId, posicao }),
   })
+}
+
+/** Alt+↑ / Alt+↓ numa conta: sobe ou desce uma posição no grupo (o mesmo que arrastar). */
+function teclaConta(e: KeyboardEvent, c: Conta, i: number) {
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+  e.preventDefault()
+  const n = contasDoGrupo(c.grupoId).length
+  const para = e.key === 'ArrowUp' ? i - 1 : i + 2
+  if (para < 0 || para > n) return
+  moverConta(c.id, c.grupoId, para)
 }
 </script>
 
-<aside class="lateral" class:recolhida={loja.lateralRecolhida} aria-label={t('lateral.grupos')}>
+<aside class="lateral" class:recolhida={loja.lateralRecolhida} class:arrastando={arrastando} aria-label={t('lateral.grupos')}>
   <div class="topo">
     {#if !loja.lateralRecolhida}<span class="rotulo-secao">{t('lateral.grupos')}</span>{/if}
     <button class="icone-botao" aria-label={t('lateral.recolher')} onclick={() => (loja.lateralRecolhida = !loja.lateralRecolhida)}><Icone nome="menu" /></button>
@@ -135,21 +191,26 @@ function soltar(e: DragEvent, grupoId: string) {
         class:atual={grupoAtual()?.id === g.id}
         class:soltando={arrastando && alvo?.grupoId === g.id}
         style:--cor={g.cor}
-        ondragover={(e) => sobreGrupo(e, g.id)}
-        ondrop={(e) => soltar(e, g.id)}
+        data-grupo={g.id}
         aria-label={g.nome}
       >
         {#if loja.lateralRecolhida}
           <!-- Recolhida: só as contas do grupo, na cor dele (clique abre; botão direito, o painel). -->
           <div class="compacto" title={`${g.nome} · ${resumo(g.id)}`}>
-            {#each contas as c (c.id)}
+            {#each contas as c, i (c.id)}
               <button
                 class="mini-conta"
                 class:ativa={s?.ativaId === c.id}
                 class:desligada={estado(c.id) === 'desligada'}
+                class:arrastada={arrastando?.id === c.id}
+                class:linha-antes={alvo?.grupoId === g.id && alvo.posicao === i}
+                class:linha-depois={alvo?.grupoId === g.id && alvo.posicao > i && i === contas.length - 1}
+                data-indice={i}
                 title={c.nome}
                 aria-label={c.nome}
+                onpointerdown={(e) => apertar(e, 'conta', c.id)}
                 onclick={() => abrirConta(c)}
+                onkeydown={(e) => teclaConta(e, c, i)}
                 oncontextmenu={(e) => painelConta(e, c.id)}
               >
                 <span class="avatar" style:--cor-conta={g.cor}>
@@ -167,9 +228,7 @@ function soltar(e: DragEvent, grupoId: string) {
           class="cabeca"
           role="button"
           tabindex="0"
-          draggable="true"
-          ondragstart={() => (arrastando = { tipo: 'grupo', id: g.id })}
-          ondragend={terminar}
+          onpointerdown={(e) => apertar(e, 'grupo', g.id)}
           oncontextmenu={(e) => painelGrupo(e, g.id)}
           onclick={() => chamar('grupos.selecionar', { id: g.id })}
           onkeydown={(e) => e.key === 'Enter' && chamar('grupos.selecionar', { id: g.id })}
@@ -210,14 +269,12 @@ function soltar(e: DragEvent, grupoId: string) {
                 class:ativa={s?.ativaId === c.id}
                 class:arrastada={arrastando?.id === c.id}
                 class:linha-antes={alvo?.grupoId === g.id && alvo.posicao === i}
-                class:linha-depois={alvo?.grupoId === g.id && alvo.posicao === i + 1 && i === contas.length - 1}
-                draggable="true"
-                ondragstart={(e) => comecarConta(e, c)}
-                ondragend={terminar}
-                ondragover={(e) => sobreConta(e, g.id, i)}
+                class:linha-depois={alvo?.grupoId === g.id && alvo.posicao > i && i === contas.length - 1}
+                data-indice={i}
+                onpointerdown={(e) => apertar(e, 'conta', c.id)}
                 oncontextmenu={(e) => painelConta(e, c.id)}
               >
-                <button class="conta" onclick={() => abrirConta(c)} title={c.nome}>
+                <button class="conta" onclick={() => abrirConta(c)} onkeydown={(e) => teclaConta(e, c, i)} title={c.nome} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
                   <span class="avatar" style:--cor-conta={c.cor}>
                     {iniciais(c.nome)}
                     <span class="status" data-estado={estado(c.id)} class:problema={problemas.has(estado(c.id))}></span>
@@ -275,6 +332,20 @@ function soltar(e: DragEvent, grupoId: string) {
   }
   .mini-conta.ativa {
     border-color: var(--destaque);
+  }
+  .mini-conta.arrastada {
+    opacity: 0.4;
+  }
+  .mini-conta.linha-antes {
+    box-shadow: 0 -3px 0 var(--dourado);
+  }
+  .mini-conta.linha-depois {
+    box-shadow: 0 3px 0 var(--dourado);
+  }
+  .lateral.arrastando,
+  .lateral.arrastando * {
+    cursor: grabbing;
+    user-select: none;
   }
   .mini-conta.desligada .avatar {
     opacity: 0.45;

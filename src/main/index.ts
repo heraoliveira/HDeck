@@ -106,6 +106,12 @@ const ARGUMENTOS_WEBVIEW2 = [
   '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,BackForwardCache,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints,Translate,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingUI',
 ].join(' ')
 
+/** Perfis das contas: navegador sem aceleração (padrão) e com aceleração por hardware (RN-020; ver Ambientes.cs). */
+const PASTAS_SESSOES = [
+  join(pastaDados, 'WebView2', 'EBWebView'),
+  join(pastaDados, 'WebView2-Aceleracao', 'EBWebView'),
+]
+
 // ---------- Flags do Chromium (Seção 5.2, ADR 0002) ----------
 // Sem isto, páginas escondidas são estranguladas: timers a 1/s e depois 1/min, e janelas cobertas param.
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -211,6 +217,8 @@ async function iniciar(): Promise<void> {
   let saindo = false
   const contasPorJanelaGrupo = new Map<string, string>()
   let mapa = mapaDeAtalhos({})
+  /** RN-177: quem ficou com o teclado por último (um clique ou tecla no jogo, ou a interface). */
+  let tecladoNoJogo = false
 
   const emitir = (evento: Evento, dados: unknown) => {
     for (const wc of janelas.interfaces()) if (!wc.isDestroyed()) wc.send(eventoIpc(evento), dados)
@@ -241,6 +249,13 @@ async function iniciar(): Promise<void> {
       motor?.definirEspacos(`grupo:${grupoId}`, [])
     },
     iniciarEscondida: iniciarEscondido(arquivoConfig.ler(), process.argv),
+    aoAtivar: (janelaId) => {
+      // RN-177: Alt+Tab de volta já deixa o jogo pronto para as teclas. A janela solta é só a conta; nas
+      // outras, a interface decide (campo de texto com o cursor ou diálogo aberto ficam com o teclado).
+      if (janelaId.startsWith('solta:') || tecladoNoJogo) return focarJogoDaJanela(janelaId)
+      const w = janelas.obter(janelaId) as BrowserWindow | null
+      if (w && !w.isDestroyed()) w.webContents.send(eventoIpc('comando'), { cmd: 'janelaAtiva' })
+    },
   })
 
   instalarEndurecimento({
@@ -293,6 +308,9 @@ async function iniciar(): Promise<void> {
       const cmd = mapa.get(texto)
       if (cmd) executarComando(cmd)
     },
+    aoUsar: () => {
+      tecladoNoJogo = true
+    },
     aoLinkDeLive: (contaId, url) => {
       const r = motor?.abrirLinkDeLive(contaId, url)
       if (!r?.ok) return false
@@ -301,6 +319,22 @@ async function iniciar(): Promise<void> {
     },
   })
   apagarParticoesAntigas(pastaDados, log)
+  // RN-066: o navegador das contas (com ou sem aceleração) caiu: as páginas dele não voltam sozinhas.
+  cliente.ouvirGeral('navegadorSaiu', (e) => {
+    if (e.motivo === 'Normal') return
+    log.erro('o navegador das contas caiu; o motor reabre', { motivo: String(e.motivo) })
+    cliente.reiniciar()
+  })
+
+  /** RN-177: o teclado vai para a conta ao vivo da janela (sem precisar clicar no jogo). */
+  function focarJogoDaJanela(janelaId: string): void {
+    const id = motor?.contaParaTeclado(janelaId)
+    if (id)
+      void fabrica
+        .pagina(id)
+        ?.focarTeclado()
+        .catch(() => {})
+  }
 
   // ---------- Regra: todo login abre no motor do Edge (RN-154) ----------
   // O Google recusa o Electron ("navegador não seguro"). O login da Twitch/Kick das lives abre no motor
@@ -508,11 +542,13 @@ async function iniciar(): Promise<void> {
   }
   // Trocar de conta pelo teclado já deixa a conta pronta: o teclado vai para a página (sem precisar clicar).
   // Sem espera: o motor já recebeu o "mostrar" da conta antes (os pedidos andam em ordem).
-  const focarConta = (id: string) =>
+  const focarConta = (id: string) => {
+    tecladoNoJogo = true
     void fabrica
       .pagina(id)
       ?.focarTeclado()
       .catch(() => {})
+  }
   const executarComando = (cmd: Comando): void => {
     const s = m.snapshot()
     const ativa = s.ativaId
@@ -611,6 +647,8 @@ async function iniciar(): Promise<void> {
   }
 
   const desligarTudoDurante = async <T>(fn: () => Promise<T> | T): Promise<T> => {
+    // Volta exatamente como estava: só as contas que estavam ligadas (RN-033), não os grupos inteiros.
+    const contas = [...m.idsLigadas(), ...m.pendentesDeLigar()]
     const ligados = m
       .listarGrupos()
       .filter((g) => g.ligado)
@@ -620,7 +658,8 @@ async function iniciar(): Promise<void> {
     try {
       return await fn()
     } finally {
-      for (const g of ligados) m.ligarGrupo(g, true, true)
+      for (const g of ligados) m.ligarGrupo(g, true, true, false)
+      void m.lote(contas, 'ligar', { confirmado: true })
     }
   }
 
@@ -851,7 +890,7 @@ async function iniciar(): Promise<void> {
             {
               incluirCofre: e.incluirCofre,
               senhaBackup: e.senhaBackup,
-              pastaSessoes: e.incluirSessoes ? join(pastaDados, 'WebView2', 'EBWebView') : undefined,
+              pastasSessoes: e.incluirSessoes ? PASTAS_SESSOES : undefined,
             },
           )
         const r = e.incluirSessoes ? await desligarTudoDurante(gerar) : gerar() // RN-161
@@ -899,9 +938,11 @@ async function iniciar(): Promise<void> {
     'app.focarInterface': (_e, ctx) => {
       const w = janelas.obter(ctx.janela) as BrowserWindow | null
       if (!w || w.isDestroyed()) return
+      tecladoNoJogo = false
       fabrica.devolverTeclado(w)
       w.webContents.focus()
     },
+    'app.focarJogo': (_e, ctx) => focarJogoDaJanela(ctx.janela),
     'app.silenciarTudo': (e) => m.silenciar(e.ligado),
     'app.telaCheia': (_e, ctx) => {
       const w = BrowserWindow.fromWebContents(ctx.wc)

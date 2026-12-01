@@ -162,6 +162,7 @@ export const canais = {
       notas: z.string().max(2000).optional(),
       som: z.boolean().optional(),
       notificacoesDaPagina: z.boolean().optional(),
+      aceleracaoHardware: z.boolean().optional(),
     })
     .strict(),
   'contas.editar': z
@@ -178,6 +179,7 @@ export const canais = {
       notas: z.string().max(2000).optional(),
       jogoId: idSchema.optional(),
       otimizarAuto: otimizarAutoSchema.optional(),
+      aceleracaoHardware: z.boolean().optional(),
     })
     .strict(),
   'contas.apagar': z.object({ id: idSchema, apagarLogin: z.boolean() }).strict(),
@@ -294,6 +296,7 @@ export const canais = {
   'app.limparCacheTodas': vazio,
   'app.sair': vazio,
   'app.focarInterface': vazio,
+  'app.focarJogo': vazio,
   'app.silenciarTudo': z.object({ ligado: z.boolean() }).strict(),
   'app.telaCheia': vazio,
 } as const

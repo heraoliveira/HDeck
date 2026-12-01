@@ -111,6 +111,8 @@ export const contaSchema = z.object({
   notas: z.string().max(2000),
   criadaEm: z.number().int(),
   otimizarAuto: otimizarAutoSchema,
+  /** RN-020: a página desenha com a placa de vídeo (mais fluida). Desligada por padrão; vale ao reiniciar. */
+  aceleracaoHardware: z.boolean().default(false),
 })
 export type Conta = z.infer<typeof contaSchema>
 
