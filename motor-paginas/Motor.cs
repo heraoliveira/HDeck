@@ -18,6 +18,8 @@ sealed class Motor
     private readonly Ambientes ambientes;
     private Form? oculta;
     private bool encerrando;
+    /// <summary>Quem pediu o teclado por último (RN-177): cada "focar" e "devolverTeclado" avança.</summary>
+    private long focoSeq;
 
     /// <summary>Atalhos do HDeck (RN-176): teclas que não chegam ao jogo.</summary>
     public HashSet<string> Atalhos { get; } = new();
@@ -227,6 +229,7 @@ sealed class Motor
             }
             case "teclado": return Win32.DonoDoTeclado(Hwnd(S(m, "janela")));
             case "devolverTeclado":
+                focoSeq++; // a interface pediu o teclado: a insistência do "focar" não vale mais
                 Win32.DevolverTeclado(Hwnd(S(m, "janela")));
                 return null;
             case "metricas":
@@ -288,12 +291,16 @@ sealed class Motor
             case "estado": return pg.Estado();
             case "focar":
                 // O teclado vai para a página (Ctrl+Tab e Ctrl+1…9 deixam a conta pronta para jogar).
+            {
+                var meu = ++focoSeq;
                 pg.Focar();
                 // RN-177: no Alt+Tab o Electron pode pegar o foco de volta logo depois de ativar a janela.
-                // Confere uma vez e insiste, para a primeira tecla já chegar ao jogo.
+                // Confere uma vez e insiste, a não ser que a interface (clique) ou outra conta tenha pedido o
+                // teclado nesse meio tempo.
                 await Task.Delay(150);
-                if (Win32.DonoDoTeclado(pg.Pai) == "interface") pg.Focar();
+                if (meu == focoSeq && Win32.DonoDoTeclado(pg.Pai) == "interface") pg.Focar();
                 return null;
+            }
         }
         throw new InvalidOperationException($"pedido desconhecido: {cmd}");
     }
