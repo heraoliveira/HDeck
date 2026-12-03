@@ -56,6 +56,8 @@ test('RN-178 trocar de conta pela barra lateral deixa o jogo da conta nova pront
   try {
     await garantirJogoFalso(a)
     const [c1, c2] = await criarContas(a, 2)
+    // Começa na conta 1, com o teclado na interface.
+    await a.app.evaluate((_e, id) => (globalThis as H).hdeckTeste.motor.ativar(id), c1!)
     await esperarEstado(a, c1!, ['ativa'])
     // Clique na conta 2 da barra lateral: o clique leva o teclado para a interface e a troca o leva ao jogo.
     await a.janela.evaluate(async (id) => {
