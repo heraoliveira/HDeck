@@ -13,11 +13,11 @@ Execução de 2026-11-26 (assistente, no PC da dona, sem contas reais): os itens
 | 4 | Atualização | Publicar uma versão maior no GitHub Releases; o app baixa e mostra "Reiniciar agora"; com contas ligadas não reinicia sozinho | ⏳ dona (comportamento coberto por `tests/integracao/atualizador.test.ts`) |
 | 5 | Login real em pokeidle.io | Adicionar 2 contas, entrar com logins diferentes, fechar e abrir o app: cada uma continua com o seu | ⏳ dona |
 | 6 | Login real no NarutoIdle (local) | Mesmo do item 5 | ⏳ dona |
-| 7 | Twitch: qualidade 160p | Ligar uma live; "Mostrar" e conferir no player que está em 160p | ⏳ dona |
+| 7 | Twitch: qualidade 160p | Ligar uma live; "Mostrar" e conferir no player que está em 160p | ⏳ dona (agora a qualidade padrão é "Menor disponível": ver item 39) |
 | 8 | Twitch: tempo assistido conta | Deixar 30 min escondida; os pontos do canal sobem | ⏳ dona (com a live falsa: 60/60 s contados, ADR 0004) |
 | 9 | Twitch: raid | Num canal que faz raid, a live volta ao canal cadastrado | ⏳ dona |
 | 10 | Twitch: live encerrada e volta | Live encerra → sai da memória como "encerrada"; com "Ligar de novo", volta quando o canal entra ao vivo | ⏳ dona |
-| 11 | Kick: itens 7 a 10 | Mesmo roteiro na Kick (os seletores da Kick em `dados/lives-seletores.json` ainda não foram conferidos num canal real) | ⏳ dona |
+| 11 | Kick: itens 7 a 10 | Mesmo roteiro na Kick (os seletores da Kick em `dados/lives-seletores.json` ainda não foram conferidos num canal real; ver também o item 40) | ⏳ dona |
 | 12 | Login com Google | Num jogo com "Entrar com Google": se o Google recusar, a conta mostra a orientação de usar outro método | ⏳ dona |
 | 13 | Suspensão real do PC | Ligar contas, suspender, acordar: recarregam aos poucos depois que a internet volta | ⏳ dona |
 | 14 | Dois monitores com escalas diferentes | Conta solta no segundo monitor (125%/150%); fechar e abrir o app: a janela volta no mesmo lugar | ⏳ dona |
@@ -45,7 +45,13 @@ Execução de 2026-11-26 (assistente, no PC da dona, sem contas reais): os itens
 | 36 | Aceleração por hardware (RN-020) | Editar uma conta, ligar "Aceleração por hardware", reiniciar o HDeck: a conta volta **logada** e mais fluida; o Gerenciador de Tarefas mostra um processo de GPU do Edge a mais. Desligar e reiniciar: continua logada | ⏳ dona |
 | 37 | Reabrir só as ligadas (RN-033) | Grupo com 3 contas, desligar 2, fechar e abrir o HDeck: só a que estava ligada abre | ⏳ dona |
 | 38 | Arrastar contas (RN-036) | Na barra lateral (aberta e recolhida), arrastar uma conta para cima e para baixo no grupo: a ordem muda na hora, sem perguntar; para outro grupo, pergunta | ⏳ dona |
+| 39 | Menor qualidade disponível na Twitch (RN-093) | Instalação nova (ou Qualidade = "Menor disponível"). Ligar a live de um canal que tem 160p e de um que **não** tem (ex.: canal pequeno sem transcodificação, ou que começa em 360p30): na janela de lives aparece "Tocando · 160p30" num e "· 360p30" (ou a menor dele) no outro; "Mostrar" e conferir no menu de qualidade do player | ⏳ dona |
+| 40 | Qualidade na Kick (RN-093/RN-095) | Mesmo do item 39 num canal da Kick. **Conferir se a Kick respeita a chave `stream_quality`** do armazenamento local (formato gravado: só a altura, ex. `360`): se a janela de lives não mostrar a qualidade ou o player ficar em outra, anotar a chave e o valor que a Kick usa (F12 → Application → Local Storage → kick.com) para corrigir `dados/lives-seletores.json` | ⏳ dona |
+| 41 | Tempo assistido com a menor qualidade e modo econômico (RN-099) | Live escondida 30 min em "Menor disponível" com o modo econômico ligado: os pontos do canal sobem como no item 8. Se não subirem, a economia é um defeito (não usar) | ⏳ dona |
+| 42 | Aceleração pelo botão direito (RN-021) | Botão direito numa conta (lateral aberta e recolhida): o painel tem "Aceleração por hardware" com a explicação. Ligar numa conta já aberta: aparece "Vale quando o HDeck reiniciar". Reiniciar: a conta volta **logada**, com o processo de GPU do Edge; as outras contas não mudaram | ⏳ dona |
+| 43 | Trocar opções das lives durante a espera (RN-097) | Com "Ligar de novo" e uma live encerrada: desligar a opção (a live não reabre mais); ligar de novo com intervalo de 30 min (confere em até 30 min do encerramento) | ⏳ dona (coberto por testes automáticos com o relógio falso) |
 
 ## Observações
-- A contagem real do tempo assistido (item 8) é o maior risco: se não contar com a página offscreen, trocar para o plano B do ADR 0004.
+- A contagem real do tempo assistido (itens 8 e 41) é o maior risco: se não contar com a página offscreen, trocar para o plano B do ADR 0004. O servidor falso só prova que o player continua tocando, não que a Twitch/Kick conta.
+- Compatibilidade com o Windows 10 22H2 (item 2) e com escalas de monitor diferentes (item 14) só fica comprovada depois desses itens; a CI roda no Windows Server (windows-latest).
 - Os seletores da Twitch e da Kick mudam com o tempo; se um item falhar, corrigir `src/shared/dados/lives-seletores.json` (sem mexer em código).

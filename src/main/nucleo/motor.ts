@@ -169,6 +169,8 @@ export class Motor {
   private otimizacao: AgendaOtimizacao
   private ping: AgendaPing
   private controleLives: ControleLives
+  /** RN-020: com que aceleração cada conta abriu pela primeira vez nesta execução. */
+  private readonly aceleracaoAberta = new Map<string, boolean>()
   private avisos: CentralAvisos
   private filaDiscord: FilaEnvio
   private filaTelegram: FilaEnvio
@@ -223,30 +225,36 @@ export class Motor {
           `ping:${a.jogo.id}`,
         ),
     )
-    this.controleLives = new ControleLives(r, () => this.config, d.lives, {
-      encerrou: (l) =>
-        this.avisar(
-          'live',
-          l.contaId,
-          t('avisos.liveEncerrou', { canal: l.canal, conta: this.nomeConta(l.contaId) }),
-        ),
-      voltou: (l) =>
-        this.avisar(
-          'live',
-          l.contaId,
-          t('avisos.liveVoltou', { canal: l.canal, conta: this.nomeConta(l.contaId) }),
-        ),
-      pedeLogin: (l) =>
-        this.avisar(
-          'login_pedido',
-          l.contaId,
-          t('avisos.livePedeLogin', {
-            plataforma: this.nomePlataforma(l.plataforma),
-            conta: this.nomeConta(l.contaId),
-          }),
-        ),
-      mudou: () => this.emitirEstado(),
-    })
+    this.controleLives = new ControleLives(
+      r,
+      () => this.config,
+      d.lives,
+      {
+        encerrou: (l) =>
+          this.avisar(
+            'live',
+            l.contaId,
+            t('avisos.liveEncerrou', { canal: l.canal, conta: this.nomeConta(l.contaId) }),
+          ),
+        voltou: (l) =>
+          this.avisar(
+            'live',
+            l.contaId,
+            t('avisos.liveVoltou', { canal: l.canal, conta: this.nomeConta(l.contaId) }),
+          ),
+        pedeLogin: (l) =>
+          this.avisar(
+            'login_pedido',
+            l.contaId,
+            t('avisos.livePedeLogin', {
+              plataforma: this.nomePlataforma(l.plataforma),
+              conta: this.nomeConta(l.contaId),
+            }),
+          ),
+        mudou: () => this.emitirEstado(),
+      },
+      d.log,
+    )
     const discordUrl = d.endpoints?.discord ?? ((u: string) => u)
     const telegramUrl =
       d.endpoints?.telegram ?? ((tk: string) => `https://api.telegram.org/bot${tk}/sendMessage`)
@@ -292,6 +300,7 @@ export class Motor {
 
   /** @param reaberto o app reabriu depois de um erro (RN-070): restaura os grupos que estavam ligados. */
   iniciar(opcoes: { reaberto?: boolean } = {}): void {
+    this.aceleracaoAberta.clear() // RN-020: nova execução, os perfis podem mudar de navegador
     const d = this.d
     this.config = d.configArquivo.ler()
     this.jogos = d.armazem.listarJogos()
@@ -362,10 +371,15 @@ export class Motor {
         ultimoDado: rt?.saude.ultimoDadoEm() ?? null,
         onlineDesde: rt?.onlineDesde ?? null,
         solta: rt?.solta ?? false,
+        aceleracaoPendente:
+          this.aceleracaoAberta.has(c.id) && this.aceleracaoAberta.get(c.id) !== c.aceleracaoHardware,
       }
     }
     const livesEstado: Record<string, EstadoLive> = {}
     for (const l of this.lives) livesEstado[l.id] = this.controleLives.estado(l.id)
+    const livesQualidade: Record<string, string> = {}
+    for (const [id, q] of Object.entries(this.controleLives.qualidades()))
+      if (q.escolhida) livesQualidade[id] = q.escolhida
     return {
       config: this.config,
       jogos: this.jogos,
@@ -375,6 +389,7 @@ export class Motor {
       textos: this.textos,
       estados,
       livesEstado,
+      livesQualidade,
       ativaId: this.ativaId,
       grupoAtualId: this.grupoAtualId,
       silenciarTudo: this.silenciarTudo,
@@ -765,6 +780,8 @@ export class Motor {
         estado: (ev) => this.evento(contaId, ev),
       },
     )
+    // RN-020: o perfil aberto nesta execução fica no navegador em que abriu até o HDeck reiniciar.
+    if (!this.aceleracaoAberta.has(c.id)) this.aceleracaoAberta.set(c.id, c.aceleracaoHardware)
     const pagina = this.d.paginas.criar(c, {
       comecouCarregar: () => saude.comecouCarregar(),
       carregou: () => {

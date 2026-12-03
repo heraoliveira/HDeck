@@ -99,6 +99,44 @@ describe('pedidos de 2026-12-01 (Alt+Tab, aceleração, reabrir, ordem)', () => 
     expect(m.motor.duplicar(c.id)?.aceleracaoHardware).toBe(true)
   })
 
+  it('RN-020 RN-021 trocar a aceleração de uma conta já aberta vale ao reiniciar, só nela, e fica guardada', () => {
+    const m = montarMotor()
+    const [a, b] = ligarGrupo(m, 2)
+    const estado = (id: string) => m.motor.snapshot().estados[id]!
+    expect(estado(a!.id).aceleracaoPendente).toBe(false)
+    expect(m.motor.editarConta(a!.id, { aceleracaoHardware: true })).toBe(true)
+    // A conta continua aberta no navegador sem GPU até reiniciar; a outra conta não muda.
+    expect(estado(a!.id).aceleracaoPendente).toBe(true)
+    expect(m.paginas.paginas.get(a!.id)?.conta.aceleracaoHardware).toBe(false)
+    expect(m.armazem.contas.get(b!.id)?.aceleracaoHardware).toBe(false)
+    expect(estado(b!.id).aceleracaoPendente).toBe(false)
+    // Desligar e ligar de novo na mesma execução não troca (o perfil já foi usado agora).
+    m.motor.desligarConta(a!.id)
+    m.motor.ligarConta(a!.id)
+    m.relogio.avancar(3000)
+    expect(estado(a!.id).aceleracaoPendente).toBe(true)
+    // Voltar à opção com que abriu tira o aviso.
+    m.motor.editarConta(a!.id, { aceleracaoHardware: false })
+    expect(estado(a!.id).aceleracaoPendente).toBe(false)
+    m.motor.editarConta(a!.id, { aceleracaoHardware: true })
+    reabrir(m)
+    // Ao reiniciar, a página abre com a aceleração escolhida; a escolha persistiu; o aviso some.
+    expect(m.armazem.contas.get(a!.id)?.aceleracaoHardware).toBe(true)
+    expect(m.paginas.paginas.get(a!.id)?.conta.aceleracaoHardware).toBe(true)
+    expect(m.paginas.paginas.get(b!.id)?.conta.aceleracaoHardware).toBe(false)
+    expect(estado(a!.id).aceleracaoPendente).toBe(false)
+  })
+
+  it('RN-020 conta que ainda não abriu nesta execução já abre com a aceleração nova', () => {
+    const m = montarMotor()
+    const c = m.novaConta()
+    m.motor.editarConta(c.id, { aceleracaoHardware: true })
+    expect(m.motor.snapshot().estados[c.id]!.aceleracaoPendente).toBe(false)
+    m.motor.ligarConta(c.id)
+    m.relogio.avancar(3000)
+    expect(m.paginas.paginas.get(c.id)?.conta.aceleracaoHardware).toBe(true)
+  })
+
   it('RN-036 arrastar dentro do grupo muda a ordem sem pedir confirmação', () => {
     const m = montarMotor()
     const [a, b, c] = ligarGrupo(m, 3)

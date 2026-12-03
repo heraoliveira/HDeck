@@ -34,6 +34,8 @@ export type EstadoDaConta = {
   ultimoDado: number | null
   onlineDesde: number | null
   solta: boolean
+  /** RN-020/RN-021: a aceleração mudou depois que a conta abriu nesta execução; vale ao reiniciar. */
+  aceleracaoPendente: boolean
 }
 
 export type Snapshot = {
@@ -45,6 +47,8 @@ export type Snapshot = {
   textos: TextoVigiado[]
   estados: Record<string, EstadoDaConta>
   livesEstado: Record<string, EstadoLive>
+  /** RN-093: qualidade em uso de cada live aberta (ex.: "160p30"), quando já confirmada pela transmissão. */
+  livesQualidade: Record<string, string>
   ativaId: string | null
   grupoAtualId: string | null
   silenciarTudo: boolean

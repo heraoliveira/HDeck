@@ -11,7 +11,7 @@
 <canvas id="fonte" width="160" height="90" hidden></canvas>
 <script>
   const canal = '{{CANAL}}'
-  const c = { intervalo: 0, assistidoSeg: 0, visivelSempre: true, pausas: 0, qualidade: localStorage.getItem('video-quality') }
+  const c = { intervalo: 0, assistidoSeg: 0, visivelSempre: true, pausas: 0, qualidade: null }
   window.__live = c
   const fonte = document.getElementById('fonte')
   const ctx = fonte.getContext('2d')
@@ -21,6 +21,26 @@
   v.srcObject = fonte.captureStream(10)
   v.play().catch(() => {})
   v.addEventListener('pause', () => c.pausas++)
+  // Player HLS falso: lê a playlist mestre num Worker e usa a qualidade guardada no localStorage
+  // (como o player da Twitch); sem preferência válida, fica na maior (o "automático" gasta mais).
+  const player = new Worker('/live/worker.js')
+  player.onmessage = (e) => {
+    const texto = e.data.mestre
+    if (!texto) return
+    const variantes = [...texto.matchAll(/RESOLUTION=(\d+)x(\d+),VIDEO="([^"]+)"/g)].map((m) => ({
+      largura: +m[1], altura: +m[2], grupo: m[3],
+    }))
+    if (variantes.length === 0) return
+    let pedido = null
+    try { pedido = JSON.parse(localStorage.getItem('video-quality') || 'null')?.default ?? null } catch {}
+    const usada = variantes.find((x) => x.grupo === pedido) ?? variantes.reduce((a, b) => (b.altura > a.altura ? b : a))
+    fonte.width = usada.largura
+    fonte.height = usada.altura
+    c.qualidade = usada.grupo
+    player.postMessage({ grupo: usada.grupo })
+    fetch('/live/qualidade', { method: 'POST', body: JSON.stringify({ canal, grupo: usada.grupo, altura: usada.altura }) })
+  }
+  player.postMessage({ canal })
   let pendente = 0
   setInterval(() => {
     c.intervalo++

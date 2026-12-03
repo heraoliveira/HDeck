@@ -2,6 +2,14 @@
 
 ## Próxima versão
 
+- Lives na **menor qualidade que cada canal oferece** (nova opção "Menor disponível", padrão das instalações novas): o HDeck lê as qualidades que a própria transmissão mostra; num canal sem 160p usa 360p30 em vez de deixar o player escolher. A qualidade em uso aparece na janela de lives. Quem já usava o HDeck continua com a qualidade que tinha.
+- Qualidade escolhida à mão (160p, 360p, 480p, 720p) que o canal não tem vira a mais próxima abaixo, sem forçar uma que não existe.
+- Aceleração por hardware da conta também no botão direito da conta, com aviso quando só vale ao reiniciar.
+- Correções nas lives: desligar "Ligar de novo", mudar o intervalo ou ligar a opção com a live já encerrada valem na hora; desligar, remover ou trocar o canal de uma live durante a conferência não a reabre mais; um erro ao ler a página não é mais tratado como live encerrada; com "Desligar a live que encerrar" desligado, a volta da live avisa.
+- Uma live que cai ou volta ao canal depois de um raid recarrega com a qualidade configurada agora (antes, a da primeira abertura).
+- O "Mostrar" não tira mais o player escondido do modo econômico.
+- Instalador da CI só é gerado, não publicado (a publicação é `pnpm publicar`); os testes do executável empacotado agora rodam na CI.
+
 - Alt+Tab de volta para o HDeck já deixa o jogo pronto para as teclas (sem precisar clicar nele antes).
 - Aceleração por hardware em cada conta (na edição da conta), desligada por padrão: ligada, o jogo fica mais fluido.
 - Ao reabrir o HDeck, um grupo volta só com as contas que estavam ligadas, não com todas.

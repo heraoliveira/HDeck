@@ -4,13 +4,21 @@ import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import { dominioDe, dominioPertence } from '@shared/util/texto.ts'
 import { BrowserWindow, nativeImage, shell, WebContentsView } from 'electron'
 import { z } from 'zod'
+import {
+  escolherVariante,
+  lerPlaylistMestre,
+  type SituacaoQualidade,
+  type VarianteLive,
+  valorDaVariante,
+} from '../../nucleo/lives/qualidade.ts'
 import type { EstadoLidoLive, EventosLive, FabricaLives, Log, PaginaLive } from '../../nucleo/portas.ts'
 
 /** Sessão das lives de uma conta (no Electron; as contas em si moram no WebView2, ADR 0014). */
 const particaoDa = (contaId: string) => `persist:live-${contaId}`
 
 import { bitmapLogo } from './icones.ts'
-import { MUNDO_ISOLADO, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
+import { CapturaPlaylist } from './live-playlist.ts'
+import { MUNDO_ISOLADO, scriptAlturaVideo, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
 
 const estadoSchema = z.object({
   aoVivo: z.boolean(),
@@ -35,15 +43,32 @@ const prefsPagina = (contaId: string) => ({
 /** Janelas que as lives abriram e ainda valem (o player escondido e o "Mostrar"): o zelador não as fecha. */
 export const janelasDasLives = new Map<BrowserWindow, string>()
 
+/** Tempo para a transmissão mostrar suas qualidades depois de carregar (RN-094). */
+const ESPERA_OPCOES_MS = 45_000
+/** Conferências do vídeo depois de aplicar a qualidade (RN-094): 3 leituras, 10 s entre elas. */
+const CONFERIR_ALTURA_MS = 10_000
+const CONFERENCIAS_ALTURA = 3
+
 class PaginaLiveElectron implements PaginaLive {
   private readonly janela: BrowserWindow
   private visivel: BrowserWindow | null = null
-  private qualidadeAplicada = false
+  private readonly captura: CapturaPlaylist
+  /** Modo de qualidade do carregamento atual ('minima', '160p'... ou 'auto'). */
+  private modo = 'auto'
+  /** Variante escolhida para este canal (mantida entre recargas do mesmo modo). */
+  private escolha: VarianteLive | null = null
+  private disponiveis: string[] = []
+  /** No máximo uma recarga por qualidade a cada carregamento: nada de ciclo infinito (RN-094). */
+  private recarregou = false
+  /** Muda a cada carregamento: temporizadores e leituras de um carregamento antigo não valem mais. */
+  private geracao = 0
+  private timers: ReturnType<typeof setTimeout>[] = []
 
   constructor(
     private readonly live: Live,
     private readonly sel: SeletoresPlataforma,
-    ev: EventosLive,
+    private readonly ev: EventosLive,
+    private readonly log: Log,
   ) {
     this.janela = new BrowserWindow({
       show: false,
@@ -55,9 +80,11 @@ class PaginaLiveElectron implements PaginaLive {
     janelasDasLives.set(this.janela, live.id)
     this.janela.on('closed', () => janelasDasLives.delete(this.janela))
     const wc = this.janela.webContents
+    this.captura = new CapturaPlaylist(wc, (texto) => this.opcoesLidas(texto), log)
     wc.setAudioMuted(true) // RN-083 / RN-101
     // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    wc.on('dom-ready', () => this.gravarPreferencia())
     wc.on('did-finish-load', () => ev.carregou(wc.getURL()))
     wc.on('did-navigate', (_e, url) => ev.navegou(url))
     wc.on('did-navigate-in-page', (_e, url, principal) => {
@@ -67,26 +94,152 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   carregar(url: string, qualidade: string): void {
-    const wc = this.janela.webContents
-    this.qualidadeAplicada = false
-    wc.once('dom-ready', () => {
-      // RN-085: grava a preferência do player e recarrega uma vez se mudou.
-      const valor = this.sel.qualidade.valores[qualidade]
-      if (!valor || this.qualidadeAplicada) return
-      this.qualidadeAplicada = true
-      void wc
-        .executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
-          { code: scriptQualidade(this.sel.qualidade.chave, valor) },
-        ])
-        .then((mudou) => {
-          if (mudou === true && !wc.isDestroyed()) wc.reload()
-        })
-        .catch(() => {})
-    })
+    this.geracao++
+    this.limparTimers()
+    if (qualidade !== this.modo) this.escolha = null
+    this.modo = qualidade
+    this.recarregou = false
+    if (qualidade === 'auto') {
+      this.captura.desligar()
+      this.informar('plataforma')
+    } else {
+      // RN-093: as opções reais vêm da playlist que o player baixar; sem ela, nada é forçado.
+      this.captura.ligar()
+      const g = this.geracao
+      this.depois(ESPERA_OPCOES_MS, () => {
+        if (g !== this.geracao || this.disponiveis.length > 0) return
+        this.captura.desligar()
+        this.informar('desconhecida')
+      })
+    }
+    this.disponiveis = []
     void this.janela.loadURL(url).catch(() => {})
   }
 
+  /** Valor que o player deve achar ao iniciar: a variante já escolhida, ou "auto" na Automática. */
+  private valorAtual(): string | null {
+    const q = this.sel.qualidade
+    if (this.modo === 'auto') return q.auto
+    return this.escolha ? valorDaVariante(q.modelo, this.escolha) : null
+  }
+
+  /** RN-085: grava a preferência do player (só o localStorage dele) e recarrega uma vez se mudou. */
+  private gravarPreferencia(): void {
+    const valor = this.valorAtual()
+    if (valor === null) return
+    void this.gravar(valor).then((mudou) => {
+      if (mudou) this.recarregarUmaVez()
+    })
+  }
+
+  private async gravar(valor: string): Promise<boolean> {
+    const wc = this.janela.webContents
+    if (wc.isDestroyed()) return false
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
+        { code: scriptQualidade(this.sel.qualidade.chave, valor) },
+      ])
+      return r === true
+    } catch {
+      return false
+    }
+  }
+
+  private recarregarUmaVez(): void {
+    const wc = this.janela.webContents
+    if (this.recarregou || wc.isDestroyed()) return
+    this.recarregou = true
+    wc.reload()
+  }
+
+  /** RN-093/RN-094: a playlist mestre chegou; escolhe a variante, grava e confere o vídeo. */
+  private opcoesLidas(texto: string): void {
+    const variantes = lerPlaylistMestre(texto)
+    if (variantes.length === 0) return
+    this.disponiveis = variantes.map((v) => v.grupo)
+    const escolha = escolherVariante(variantes, this.modo)
+    if (!escolha) {
+      this.captura.desligar()
+      this.informar('desconhecida')
+      return
+    }
+    this.escolha = escolha
+    const g = this.geracao
+    void this.gravar(valorDaVariante(this.sel.qualidade.modelo, escolha)).then((mudou) => {
+      if (g !== this.geracao) return
+      if (mudou && !this.recarregou) {
+        this.informar('aplicada')
+        this.recarregarUmaVez()
+        return
+      }
+      this.informar('aplicada')
+      this.conferirAltura(g, CONFERENCIAS_ALTURA)
+    })
+  }
+
+  /** Confere se o vídeo está mesmo na altura escolhida (sem novas tentativas se não estiver). */
+  private conferirAltura(g: number, restam: number): void {
+    this.depois(CONFERIR_ALTURA_MS, () => {
+      if (g !== this.geracao || !this.escolha) return
+      const alvo = this.escolha.altura
+      void this.alturaDoVideo().then((altura) => {
+        if (g !== this.geracao) return
+        if (altura === alvo) {
+          this.captura.desligar()
+          this.informar('confirmada')
+        } else if (restam > 1) this.conferirAltura(g, restam - 1)
+        else {
+          this.captura.desligar()
+          this.log.aviso('qualidade da live não confirmada', {
+            plataforma: this.live.plataforma,
+            escolhida: this.escolha?.grupo,
+            altura,
+          })
+          this.informar('nao_confirmada')
+        }
+      })
+    })
+  }
+
+  private async alturaDoVideo(): Promise<number> {
+    const wc = this.janela.webContents
+    if (wc.isDestroyed()) return 0
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
+        { code: scriptAlturaVideo(this.sel.video) },
+      ])
+      return typeof r === 'number' ? r : 0
+    } catch {
+      return 0
+    }
+  }
+
+  private informar(situacao: SituacaoQualidade): void {
+    this.ev.qualidade?.({
+      situacao,
+      escolhida:
+        situacao === 'plataforma' || situacao === 'desconhecida' ? null : (this.escolha?.grupo ?? null),
+      disponiveis: [...this.disponiveis],
+    })
+  }
+
+  private depois(ms: number, fn: () => void): void {
+    const t = setTimeout(() => {
+      this.timers = this.timers.filter((x) => x !== t)
+      fn()
+    }, ms)
+    this.timers.push(t)
+  }
+
+  private limparTimers(): void {
+    for (const t of this.timers) clearTimeout(t)
+    this.timers = []
+  }
+
   fechar(): void {
+    this.geracao++
+    this.limparTimers()
+    this.captura.desligar()
     this.esconder()
     if (!this.janela.isDestroyed()) this.janela.destroy()
   }
@@ -156,7 +309,7 @@ export class FabricaLivesElectron implements FabricaLives {
 
   criar(live: Live, eventos: EventosLive): PaginaLive {
     this.log.info('abrindo live', { plataforma: live.plataforma })
-    return new PaginaLiveElectron(live, this.seletores[live.plataforma], eventos)
+    return new PaginaLiveElectron(live, this.seletores[live.plataforma], eventos, this.log)
   }
 
   urlDoCanal(plataforma: PlataformaLive, canal: string): string {
@@ -213,6 +366,7 @@ export class FabricaLivesElectron implements FabricaLives {
 export class LiveNaJanela {
   private view: WebContentsView | null = null
   private janela: BrowserWindow | null = null
+  private readonly ouvidas = new WeakSet<BrowserWindow>()
   private chave = ''
   private liveId = ''
 
@@ -235,7 +389,13 @@ export class LiveNaJanela {
         return { action: 'deny' }
       })
       janela.contentView.addChildView(v)
-      janela.once('closed', () => this.fechar())
+      // Um ouvinte por janela, não um por live mostrada (trocar de live muitas vezes não acumula).
+      if (!this.ouvidas.has(janela)) {
+        this.ouvidas.add(janela)
+        janela.once('closed', () => {
+          if (this.janela === janela) this.fechar()
+        })
+      }
       void v.webContents.loadURL(url).catch(() => {})
       this.view = v
       this.janela = janela

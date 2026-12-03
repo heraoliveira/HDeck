@@ -43,11 +43,11 @@ describe('configuração', () => {
     expect(c.som.modo).toBe('todas')
   })
 
-  it('RN-082 RN-084 RN-085 RN-086 RN-087 RN-088 RN-089 padrões das lives iguais às capturas', () => {
+  it('RN-082 RN-084 RN-085 RN-086 RN-087 RN-088 RN-089 RN-093 padrões das lives (instalação nova: menor disponível)', () => {
     expect(configPadrao().lives).toEqual({
       ligadas: true,
       economico: true,
-      qualidade: '160p',
+      qualidade: 'minima',
       porConta: 0,
       voltarAoCanal: true,
       desligarEncerrada: true,
@@ -85,17 +85,35 @@ describe('configuração', () => {
     expect(alterarCaminho(c, 'queda.inventado', 1)).toBeNull()
     expect(alterarCaminho(c, '__proto__.x', 1)).toBeNull()
     expect(alterarCaminho(c, 'geral.atalhos.paleta', 'Ctrl+P')?.geral.atalhos.paleta).toBe('Ctrl+P')
-    expect(lerCaminho(c, 'lives.qualidade')).toBe('160p')
+    expect(lerCaminho(c, 'lives.qualidade')).toBe('minima')
     expect(lerCaminho(c, 'x.y.z')).toBeUndefined()
+  })
+
+  it('RN-093 migração v5 → v6 preserva a qualidade escolhida e mantém 160p de quem não tinha valor', () => {
+    for (const q of ['160p', '360p', '480p', '720p', 'auto'] as const)
+      expect(migrarConfig({ versao: 5, lives: { qualidade: q, religar: true } }).lives).toMatchObject({
+        qualidade: q,
+        religar: true,
+      })
+    // Config v5 sem qualidade gravada usava o padrão antigo (160p): continua igual.
+    expect(migrarConfig({ versao: 5, lives: {} }).lives.qualidade).toBe('160p')
+    expect(migrarConfig({ versao: 5 }).lives.qualidade).toBe('160p')
+    // Instalação nova (sem arquivo) e config já na v6: menor disponível.
+    expect(migrarConfig(null).lives.qualidade).toBe('minima')
+    expect(migrarConfig({ versao: 6, lives: { qualidade: 'minima' } }).lives.qualidade).toBe('minima')
+    // Valor que não existe volta ao padrão só na seção das lives.
+    const r = migrarConfig({ versao: 6, lives: { qualidade: '1080p' }, som: { modo: 'ativa' } })
+    expect(r.lives.qualidade).toBe('minima')
+    expect(r.som.modo).toBe('ativa')
   })
 
   it('RN-174 migra da versão 1 e descarta só as seções inválidas', () => {
     const m = migrarConfig({ versao: 1, economia: { fotoMs: 5000 }, queda: { esperaQuedaSeg: 'lixo' } })
-    expect(m.versao).toBe(5)
+    expect(m.versao).toBe(6)
     expect(m.economia.fotoACadaSeg).toBe(5)
     expect(m.queda.esperaQuedaSeg).toBe(45)
     expect(migrarConfig(null)).toEqual(configPadrao())
-    expect(migrarConfig({ versao: 1 }).versao).toBe(5)
+    expect(migrarConfig({ versao: 1 }).versao).toBe(6)
   })
 
   it('RN-111 v3 → v4: ping, memória, lives e limite de contas só no histórico; o resto avisa', () => {
@@ -218,7 +236,8 @@ describe('textos e dados', () => {
     expect(jogos.every((j) => j.origem === 'catalogo')).toBe(true)
     const s = seletoresDasLives()
     expect(s.twitch.urlCanal).toContain('{canal}')
-    expect(s.kick.qualidade.valores['160p']).toBeDefined()
+    expect(s.kick.qualidade.modelo).toContain('{altura}')
+    expect(s.twitch.qualidade.modelo).toContain('{grupo}')
   })
 
   it('RN-004 contrato IPC com prefixo próprio e esquemas estritos', () => {

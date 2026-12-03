@@ -14,10 +14,18 @@ const seletoresPlataforma = z.object({
   aoVivo: z.string(),
   offline: z.string(),
   pedeLogin: z.string(),
+  /**
+   * RN-085/RN-093: onde o player guarda a qualidade preferida. As opções reais vêm da playlist
+   * HLS mestre que o próprio player baixa; `modelo` monta o valor da variante escolhida
+   * ({grupo} = nome da variante, ex. "160p30"; {altura} = 160) e `auto` é o valor da Automática.
+   */
   qualidade: z.object({
     tipo: z.literal('localStorage'),
-    chave: z.string(),
-    valores: z.record(z.string(), z.string()),
+    chave: z.string().min(1),
+    modelo: z.string().refine((m) => m.includes('{grupo}') || m.includes('{altura}'), {
+      message: 'o modelo precisa de {grupo} ou {altura}',
+    }),
+    auto: z.string().min(1),
   }),
 })
 export type SeletoresPlataforma = z.infer<typeof seletoresPlataforma>

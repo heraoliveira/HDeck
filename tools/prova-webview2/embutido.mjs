@@ -101,7 +101,7 @@ async function principal() {
     w.setAlwaysOnTop(true)
     w.focus()
     await espera(1000)
-    writeFileSync(join(saida, 'frente.txt'), String(w.getBounds().x) + ',' + String(w.getBounds().y))
+    writeFileSync(join(saida, 'frente.txt'), `${w.getBounds().x},${w.getBounds().y}`)
     await espera(3000)
     w.setAlwaysOnTop(false)
   }

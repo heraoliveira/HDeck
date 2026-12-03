@@ -2,10 +2,19 @@
  * `pnpm dist`: gera o instalador com uma versão nova a cada build (AAAA.MDD.HHmm), para o Windows e o
  * instalador sempre trocarem o app antigo pelo novo (com o mesmo número, a instalação por cima podia
  * deixar a versão velha). A pasta dist é limpa antes; se o HDeck estiver aberto de dentro dela, avisa.
+ *
+ * Só gera o instalador: nunca publica (`--publish never`), nem na CI, e não precisa de token.
+ * Publicar no GitHub Releases é um passo à parte e explícito: `pnpm publicar` (`--publicar`),
+ * que exige GH_TOKEN.
  */
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 
+const publicar = process.argv.includes('--publicar')
+if (publicar && !process.env.GH_TOKEN) {
+  console.error('Para publicar, defina GH_TOKEN (token do GitHub com permissão de releases).')
+  process.exit(1)
+}
 const d = new Date()
 
 // Semver sem zeros à esquerda: AAAA.(mês*100+dia).(hora*100+minuto), sempre crescente.
@@ -28,6 +37,8 @@ const r = spawnSync(
     'build/electron-builder.yml',
     '--win',
     `-c.extraMetadata.version=${versao}`,
+    '--publish',
+    publicar ? 'always' : 'never',
   ],
   { stdio: 'inherit', shell: true },
 )

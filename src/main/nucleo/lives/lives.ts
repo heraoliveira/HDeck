@@ -1,6 +1,7 @@
 import type { Config } from '@shared/config/esquema.ts'
 import type { EstadoLive, Live } from '@shared/tipos/dominio.ts'
-import type { Cancelar, FabricaLives, PaginaLive, Relogio } from '../portas.ts'
+import type { Cancelar, EstadoLidoLive, FabricaLives, Log, PaginaLive, Relogio } from '../portas.ts'
+import type { QualidadeLive } from './qualidade.ts'
 
 export type AvisosLive = {
   encerrou(live: Live): void
@@ -9,22 +10,56 @@ export type AvisosLive = {
   mudou(liveId: string, estado: EstadoLive): void
 }
 
+/**
+ * RN-096: o que uma leitura da página permite afirmar.
+ * - `ao_vivo`: há sinal de ao vivo, ou o vídeo está tocando, e nenhum sinal de offline;
+ * - `offline_confirmado`: a página mostra que está offline e nenhum sinal de ao vivo;
+ * - `pede_login`: a plataforma pede login (e não há vídeo);
+ * - `estado_desconhecido`: falha de leitura, página carregando, sinais contraditórios ou nenhum sinal.
+ */
+export type Leitura = 'ao_vivo' | 'offline_confirmado' | 'pede_login' | 'estado_desconhecido'
+
+export function classificarLeitura(l: EstadoLidoLive | null): Leitura {
+  if (!l) return 'estado_desconhecido'
+  if (l.pedeLogin) return 'pede_login'
+  if (l.offline) return l.aoVivo ? 'estado_desconhecido' : 'offline_confirmado'
+  if (l.aoVivo || l.tocando) return 'ao_vivo'
+  return 'estado_desconhecido'
+}
+
 type Viva = {
   live: Live
   pagina: PaginaLive | null
   estado: EstadoLive
-  mostrando: boolean
-  conferirEm: Cancelar | null
-  carregouAoConferir?: boolean
+  /** O único temporizador da live: conferência agendada ou prazo da conferência em curso (RN-097). */
+  timer: Cancelar | null
+  /** Intervalo (ms) do agendamento pendente; null = nada agendado. */
+  agendadaCom: number | null
+  /** Quando a live foi vista encerrada pela última vez: base do intervalo de conferência (RN-097). */
+  encerradaEm: number | null
+  /** Leitura em andamento: não começa outra da mesma live (RN-097). */
+  lendo: boolean
+  carregouAoConferir: boolean
+  /** Leituras inconclusivas seguidas na conferência em curso (RN-096). */
+  tentativas: number
+  /** Leituras inconclusivas seguidas fora da conferência (só para o registro). */
+  desconhecidas: number
+  qualidade: QualidadeLive | null
 }
 
 const LER_A_CADA_MS = 30_000
 /** Tempo que a live tem para começar a tocar ao conferir se voltou (RN-089). */
 const ESPERA_CONFERIR_MS = 20_000
+/** RN-096: leituras inconclusivas aceitas numa conferência antes de desistir dela. */
+const TENTATIVAS_CONFERIR = 3
+/** RN-096: leituras inconclusivas seguidas de uma live aberta que vão para o registro. */
+const REGISTRAR_DESCONHECIDAS = 3
 
 /**
- * Lives da Twitch e da Kick (Seção 8). Decide quais páginas de live existem e reage
- * ao que elas mostram. Nunca clica em nada (RN-090): só abre, lê e fecha.
+ * Lives da Twitch e da Kick (Seção 8). Decide quais páginas de live existem e reage ao que elas
+ * mostram. Nunca clica em nada (RN-090): só abre, lê, grava a qualidade do player e fecha.
+ * Cada live tem um ciclo de vida só (docs/REGRAS.md, 7.1): um temporizador por vez, uma leitura
+ * por vez, e toda resposta que chega depois de a live mudar de página é ignorada.
  */
 export class ControleLives {
   private vivas = new Map<string, Viva>()
@@ -35,16 +70,18 @@ export class ControleLives {
     private readonly config: () => Config,
     private readonly fabrica: FabricaLives,
     private readonly avisos: AvisosLive,
+    private readonly log: Log,
   ) {}
 
   iniciar(): void {
     this.leitura ??= this.relogio.aCada(LER_A_CADA_MS, () => void this.lerTodas())
   }
 
+  /** Ao sair do HDeck: nenhuma conferência pendente sobra (RN-092). */
   parar(): void {
     this.leitura?.()
     this.leitura = null
-    for (const id of [...this.vivas.keys()]) this.fechar(id, 'desligada')
+    for (const id of [...this.vivas.keys()]) this.fechar(id)
   }
 
   estado(liveId: string): EstadoLive {
@@ -53,6 +90,18 @@ export class ControleLives {
 
   estados(): Record<string, EstadoLive> {
     return Object.fromEntries([...this.vivas].map(([id, v]) => [id, v.estado]))
+  }
+
+  /** RN-093: a qualidade em uso de cada live aberta (ex.: "160p30"), quando já se sabe. */
+  qualidades(): Record<string, QualidadeLive> {
+    const out: Record<string, QualidadeLive> = {}
+    for (const [id, v] of this.vivas) if (v.pagina && v.qualidade) out[id] = v.qualidade
+    return out
+  }
+
+  /** Temporizadores pendentes (conferências e prazos), para testes e diagnóstico. */
+  agendadas(): number {
+    return [...this.vivas.values()].filter((v) => v.timer !== null).length
   }
 
   abertasDaConta(contaId: string): number {
@@ -81,6 +130,7 @@ export class ControleLives {
   /**
    * Põe as páginas de acordo com o que deve estar aberto: lives ligadas de contas ligadas,
    * com o sistema de lives ligado (RN-082) e respeitando o limite por conta (RN-086).
+   * Também aplica, na hora, as opções das lives às que já estão encerradas (RN-174, RN-097).
    */
   sincronizar(lives: readonly Live[], contasLigadas: ReadonlySet<string>): void {
     const cfg = this.config().lives
@@ -88,14 +138,25 @@ export class ControleLives {
       cfg.ligadas ? lives.filter((l) => l.ligada && contasLigadas.has(l.contaId)).map((l) => l.id) : [],
     )
     for (const [id, v] of this.vivas) {
-      if (!devem.has(id)) this.fechar(id, 'desligada')
-      else v.live = lives.find((l) => l.id === id) ?? v.live
+      if (!devem.has(id)) {
+        this.fechar(id)
+        continue
+      }
+      const nova = lives.find((l) => l.id === id)
+      if (!nova) continue
+      // Mudou o canal ou a plataforma: a página antiga não vale mais.
+      if (nova.canal !== v.live.canal || nova.plataforma !== v.live.plataforma) {
+        this.fechar(id)
+        continue
+      }
+      v.live = nova
     }
     for (const l of [...lives].sort((a, b) => a.ordem - b.ordem)) {
       if (!devem.has(l.id) || this.vivas.has(l.id)) continue
       if (!this.cabeMaisUma(l.contaId)) continue
       this.abrir(l)
     }
+    this.aplicarOpcoes()
   }
 
   /** RN-086: diminuir o limite não fecha as abertas, só impede abrir novas. */
@@ -104,38 +165,32 @@ export class ControleLives {
     return lim === 0 || this.abertasDaConta(contaId) < lim
   }
 
-  /** RN-084: aplica o modo econômico a quem não está sendo mostrado. */
+  /** RN-084: aplica o modo econômico a todos os players escondidos. */
   aplicarEconomia(): void {
     const eco = this.config().lives.economico
-    for (const v of this.vivas.values()) if (!v.mostrando) v.pagina?.definirEconomico(eco)
+    for (const v of this.vivas.values()) v.pagina?.definirEconomico(eco)
   }
 
-  /** RN-083: "Mostrar" abre a live numa janela pequena; RN-101: com som só se o usuário ligar. */
+  /**
+   * RN-083: "Mostrar" abre a live numa janela pequena; RN-101: com som só se o usuário ligar.
+   * O player escondido continua no modo econômico: quem aparece é a janela nova.
+   */
   mostrar(liveId: string, som: boolean): boolean {
     const v = this.vivas.get(liveId)
     if (!v?.pagina) return false
-    v.mostrando = true
-    v.pagina.definirEconomico(false)
     v.pagina.mostrar(som)
     return true
   }
 
   esconder(liveId: string): void {
-    const v = this.vivas.get(liveId)
-    if (!v?.pagina) return
-    v.mostrando = false
-    v.pagina.esconder()
-    v.pagina.definirEconomico(this.config().lives.economico)
+    this.vivas.get(liveId)?.pagina?.esconder()
   }
 
-  /** Recarrega as lives da conta (ex.: depois de mudar a qualidade, RN-085). */
+  /** Recarrega as lives da conta (ex.: depois do login, RN-081), com a qualidade vigente (RN-085). */
   recarregarDaConta(contaId: string): void {
     for (const v of this.vivas.values()) {
       if (v.live.contaId !== contaId || !v.pagina) continue
-      v.pagina.carregar(
-        this.fabrica.urlDoCanal(v.live.plataforma, v.live.canal),
-        this.config().lives.qualidade,
-      )
+      this.carregar(v)
     }
   }
 
@@ -143,63 +198,106 @@ export class ControleLives {
     await Promise.all([...this.vivas.keys()].map((id) => this.ler(id)))
   }
 
+  /** Leitura periódica de uma live aberta (não durante a conferência, que tem a sua). */
   async ler(liveId: string): Promise<void> {
     const v = this.vivas.get(liveId)
-    if (!v?.pagina || v.estado === 'conferindo') return
-    let lido: Awaited<ReturnType<PaginaLive['lerEstado']>>
-    try {
-      lido = await v.pagina.lerEstado()
-    } catch {
+    if (!v?.pagina || v.lendo || v.estado === 'conferindo') return
+    const pagina = v.pagina
+    const r = await this.lerPagina(v, pagina)
+    // A conferência sempre abre uma página nova, então `atual` também descarta leituras de antes dela.
+    if (!this.atual(v, pagina)) return
+    if (r === 'estado_desconhecido') {
+      v.desconhecidas++
+      if (v.desconhecidas === REGISTRAR_DESCONHECIDAS)
+        this.log.aviso('live sem estado conhecido', {
+          plataforma: v.live.plataforma,
+          leituras: v.desconhecidas,
+        })
       return
     }
-    if (!this.vivas.has(liveId)) return
-    if (lido.pedeLogin) {
-      if (v.estado !== 'pede_login') {
-        this.mudar(v, 'pede_login')
-        this.avisos.pedeLogin(v.live) // RN-091
-      }
+    v.desconhecidas = 0
+    if (r === 'pede_login') return this.pediuLogin(v)
+    if (r === 'offline_confirmado') {
+      if (v.estado !== 'encerrada') this.encerrou(v)
       return
     }
-    if (lido.offline && !lido.aoVivo) {
-      this.encerrou(v)
-      return
-    }
-    if (lido.aoVivo || lido.tocando) this.mudar(v, 'tocando')
+    // ao_vivo
+    const antes = v.estado
+    v.encerradaEm = null
+    this.mudar(v, 'tocando')
+    if (antes === 'encerrada') this.avisos.voltou(v.live) // player mantido aberto (RN-088 desligada)
   }
 
-  private abrir(live: Live, conferindo = false): void {
-    const cfg = this.config().lives
+  private abrir(live: Live): void {
     const viva: Viva = {
       live,
       pagina: null,
-      estado: conferindo ? 'conferindo' : 'abrindo',
-      mostrando: false,
-      conferirEm: null,
+      estado: 'abrindo',
+      timer: null,
+      agendadaCom: null,
+      encerradaEm: null,
+      lendo: false,
+      carregouAoConferir: false,
+      tentativas: 0,
+      desconhecidas: 0,
+      qualidade: null,
     }
     this.vivas.set(live.id, viva)
-    const pagina = this.fabrica.criar(live, {
+    this.abrirPagina(viva)
+    this.avisos.mudou(live.id, viva.estado)
+  }
+
+  private abrirPagina(v: Viva): void {
+    const pagina = this.fabrica.criar(v.live, {
       carregou: () => {
-        if (viva.estado === 'abrindo') this.mudar(viva, 'tocando')
+        if (!this.atual(v, pagina)) return
+        if (v.estado === 'abrindo') this.mudar(v, 'tocando')
         // RN-089: ao conferir, dá um tempo para a página mostrar se está ao vivo depois de carregar.
-        if (viva.estado === 'conferindo' && !viva.carregouAoConferir) {
-          viva.carregouAoConferir = true
-          viva.conferirEm?.()
-          viva.conferirEm = this.relogio.depois(ESPERA_CONFERIR_MS, () => void this.concluirConferencia(viva))
+        if (v.estado === 'conferindo' && !v.carregouAoConferir) {
+          v.carregouAoConferir = true
+          this.agendar(v, ESPERA_CONFERIR_MS, () => void this.concluirConferencia(v, pagina))
         }
       },
-      navegou: (url) => this.navegou(viva, url),
+      navegou: (url) => {
+        if (this.atual(v, pagina)) this.navegou(v, url)
+      },
+      // RN-085: a recuperação usa a qualidade vigente, não a da primeira abertura.
       morreu: () => {
-        if (viva.pagina)
-          viva.pagina.carregar(this.fabrica.urlDoCanal(live.plataforma, live.canal), cfg.qualidade)
+        if (this.atual(v, pagina)) this.carregar(v)
+      },
+      qualidade: (q) => {
+        if (!this.atual(v, pagina)) return
+        v.qualidade = q
+        this.avisos.mudou(v.live.id, v.estado)
       },
     })
-    viva.pagina = pagina
-    pagina.definirEconomico(cfg.economico)
-    pagina.carregar(this.fabrica.urlDoCanal(live.plataforma, live.canal), cfg.qualidade)
-    this.avisos.mudou(live.id, viva.estado)
-    if (conferindo) {
-      // Se a página nem carregar, conclui depois de um tempo maior (conta como encerrada).
-      viva.conferirEm = this.relogio.depois(ESPERA_CONFERIR_MS * 3, () => void this.concluirConferencia(viva))
+    v.pagina = pagina
+    v.qualidade = null
+    pagina.definirEconomico(this.config().lives.economico)
+    this.carregar(v)
+  }
+
+  private carregar(v: Viva): void {
+    v.pagina?.carregar(
+      this.fabrica.urlDoCanal(v.live.plataforma, v.live.canal),
+      this.config().lives.qualidade,
+    )
+  }
+
+  /** A página ainda é a desta live (respostas de uma página fechada ou trocada não valem). */
+  private atual(v: Viva, pagina: PaginaLive): boolean {
+    return this.vivas.get(v.live.id) === v && v.pagina === pagina
+  }
+
+  private async lerPagina(v: Viva, pagina: PaginaLive): Promise<Leitura> {
+    v.lendo = true
+    try {
+      return classificarLeitura(await pagina.lerEstado())
+    } catch (e) {
+      this.log.info('falha ao ler a live', { plataforma: v.live.plataforma, erro: String(e) })
+      return 'estado_desconhecido'
+    } finally {
+      v.lendo = false
     }
   }
 
@@ -208,62 +306,128 @@ export class ControleLives {
     if (!this.config().lives.voltarAoCanal || !v.pagina) return
     const canal = this.fabrica.canalDaUrl(v.live.plataforma, url)
     if (canal !== null && canal.toLowerCase() === v.live.canal.toLowerCase()) return
-    v.pagina.carregar(this.fabrica.urlDoCanal(v.live.plataforma, v.live.canal), this.config().lives.qualidade)
+    this.carregar(v)
   }
 
-  /** RN-088 e RN-089 */
+  private pediuLogin(v: Viva): void {
+    if (v.estado === 'pede_login') return
+    this.cancelar(v)
+    this.mudar(v, 'pede_login')
+    this.avisos.pedeLogin(v.live) // RN-091
+  }
+
+  /** RN-088 e RN-089: a live acabou de ser vista encerrada. */
   private encerrou(v: Viva): void {
-    const cfg = this.config().lives
-    if (v.estado !== 'encerrada') this.avisos.encerrou(v.live)
-    if (cfg.desligarEncerrada) {
-      v.pagina?.fechar()
-      v.pagina = null
-    }
+    this.avisos.encerrou(v.live)
+    v.encerradaEm = this.relogio.agora()
+    if (this.config().lives.desligarEncerrada) this.fecharPagina(v)
     this.mudar(v, 'encerrada')
-    this.agendarReligar(v)
+    this.agendarConferencia(v)
   }
 
-  private agendarReligar(v: Viva): void {
+  /**
+   * RN-097: aplica na hora as opções das lives às encerradas e às conferências em curso.
+   * - "Desligar a live que encerrar" ligada fecha o player de uma encerrada que ficou aberto;
+   * - "Ligar de novo" desligada cancela a espera e interrompe a conferência em curso;
+   * - ligada (ou com outro intervalo), agenda de novo a partir de quando a live foi vista encerrada.
+   */
+  private aplicarOpcoes(): void {
     const cfg = this.config().lives
-    v.conferirEm?.()
-    v.conferirEm = null
-    if (!cfg.religar || v.pagina) return
-    v.conferirEm = this.relogio.depois(cfg.religarACadaMin * 60_000, () => {
-      v.conferirEm = null
-      if (this.vivas.get(v.live.id) !== v) return
-      this.vivas.delete(v.live.id)
-      this.abrir(v.live, true)
-    })
+    for (const v of this.vivas.values()) {
+      if (v.estado === 'conferindo' && !cfg.religar) {
+        this.fecharPagina(v)
+        this.mudar(v, 'encerrada')
+        this.cancelar(v)
+        continue
+      }
+      if (v.estado !== 'encerrada') continue
+      if (cfg.desligarEncerrada && v.pagina) this.fecharPagina(v)
+      const quer = cfg.religar && !v.pagina ? cfg.religarACadaMin * 60_000 : null
+      if (quer !== v.agendadaCom) this.agendarConferencia(v)
+    }
   }
 
-  private async concluirConferencia(v: Viva): Promise<void> {
-    v.conferirEm = null
-    if (this.vivas.get(v.live.id) !== v || !v.pagina) return
-    let aoVivo = false
-    try {
-      const lido = await v.pagina.lerEstado()
-      aoVivo = lido.aoVivo && !lido.offline
-    } catch {
-      aoVivo = false
-    }
-    if (aoVivo) {
+  /** RN-089/RN-097: uma conferência por vez, no intervalo vigente contado de quando encerrou. */
+  private agendarConferencia(v: Viva): void {
+    this.cancelar(v)
+    const cfg = this.config().lives
+    if (!cfg.religar || v.pagina || v.estado !== 'encerrada') return
+    const intervalo = cfg.religarACadaMin * 60_000
+    const base = v.encerradaEm ?? this.relogio.agora()
+    const espera = Math.max(0, base + intervalo - this.relogio.agora())
+    this.agendar(v, espera, () => this.iniciarConferencia(v))
+    v.agendadaCom = intervalo
+  }
+
+  private iniciarConferencia(v: Viva): void {
+    const cfg = this.config().lives
+    if (this.vivas.get(v.live.id) !== v || v.pagina || v.estado !== 'encerrada' || !cfg.religar) return
+    v.carregouAoConferir = false
+    v.tentativas = 0
+    this.mudar(v, 'conferindo')
+    this.abrirPagina(v)
+    const pagina = v.pagina
+    // Se a página nem carregar, conclui depois de um tempo maior (e conta como leitura inconclusiva).
+    if (pagina) this.agendar(v, ESPERA_CONFERIR_MS * 3, () => void this.concluirConferencia(v, pagina))
+  }
+
+  /** RN-089 e RN-096: voltou fica ligada; offline confirmado fecha; inconclusivo tenta de novo. */
+  private async concluirConferencia(v: Viva, pagina: PaginaLive): Promise<void> {
+    if (!this.atual(v, pagina) || v.estado !== 'conferindo' || v.lendo) return
+    const r = await this.lerPagina(v, pagina)
+    if (!this.atual(v, pagina) || v.estado !== 'conferindo') return
+    if (r === 'ao_vivo') {
+      v.encerradaEm = null
       this.mudar(v, 'tocando')
       this.avisos.voltou(v.live)
       return
     }
-    v.pagina.fechar()
-    v.pagina = null
+    if (r === 'pede_login') return this.pediuLogin(v)
+    if (r === 'estado_desconhecido' && ++v.tentativas < TENTATIVAS_CONFERIR) {
+      this.agendar(v, ESPERA_CONFERIR_MS, () => void this.concluirConferencia(v, pagina))
+      return
+    }
+    // Offline confirmado, ou nada conclusivo depois das tentativas: fecha e confere no próximo
+    // intervalo. Inconclusivo não avisa "encerrou" de novo, só vai para o registro.
+    if (r === 'estado_desconhecido')
+      this.log.aviso('conferência da live inconclusiva', { plataforma: v.live.plataforma })
+    v.encerradaEm = this.relogio.agora()
+    this.fecharPagina(v)
     this.mudar(v, 'encerrada')
-    this.agendarReligar(v)
+    this.agendarConferencia(v)
   }
 
-  private fechar(id: string, estadoFinal: EstadoLive): void {
+  private agendar(v: Viva, ms: number, fn: () => void): void {
+    this.cancelar(v)
+    const cancelar = this.relogio.depois(ms, () => {
+      if (v.timer !== cancelar) return
+      v.timer = null
+      v.agendadaCom = null
+      fn()
+    })
+    v.timer = cancelar
+  }
+
+  private cancelar(v: Viva): void {
+    v.timer?.()
+    v.timer = null
+    v.agendadaCom = null
+  }
+
+  private fecharPagina(v: Viva): void {
+    v.pagina?.fechar()
+    v.pagina = null
+    v.qualidade = null
+  }
+
+  /** Desligar, remover, desligar a conta/o grupo/o sistema de lives ou sair: tudo pendente acaba. */
+  private fechar(id: string): void {
     const v = this.vivas.get(id)
     if (!v) return
-    v.conferirEm?.()
-    v.pagina?.fechar()
+    this.cancelar(v)
+    this.fecharPagina(v)
     this.vivas.delete(id)
-    this.avisos.mudou(id, estadoFinal)
+    this.avisos.mudou(id, 'desligada')
   }
 
   private mudar(v: Viva, e: EstadoLive): void {

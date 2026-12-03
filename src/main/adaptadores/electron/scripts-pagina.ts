@@ -132,3 +132,8 @@ export function scriptQualidade(chave: string, valor: string): string {
     localStorage.setItem(${json(chave)}, ${json(valor)}); return true;
   } catch { return false } })()`
 }
+
+/** Altura do vídeo que está tocando (RN-094: conferir a qualidade aplicada). Só lê. */
+export function scriptAlturaVideo(seletorVideo: string): string {
+  return `(() => { try { const v = document.querySelector(${json(seletorVideo)}); return v ? v.videoHeight : 0 } catch { return 0 } })()`
+}

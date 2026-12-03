@@ -146,6 +146,12 @@ export class PaginaLiveFalsa implements PaginaLive {
   som = false
   economico = false
   estadoLido: EstadoLidoLive = { aoVivo: true, offline: false, pedeLogin: false, tocando: true }
+  /** Faz a próxima leitura falhar (erro de comunicação com a página). */
+  falhar: Error | null = null
+  /** Segura as leituras até `soltar()` (leitura lenta, para testar respostas atrasadas). */
+  segurar = false
+  leituras = 0
+  private presas: (() => void)[] = []
   readonly meuPid = pidSeq++
   constructor(
     readonly live: Live,
@@ -158,7 +164,13 @@ export class PaginaLiveFalsa implements PaginaLive {
     this.fechada = true
   }
   async lerEstado(): Promise<EstadoLidoLive> {
+    this.leituras++
+    if (this.segurar) await new Promise<void>((r) => this.presas.push(r))
+    if (this.falhar) throw this.falhar
     return this.estadoLido
+  }
+  soltar(): void {
+    for (const r of this.presas.splice(0)) r()
   }
   mostrar(som: boolean): void {
     this.visivel = true

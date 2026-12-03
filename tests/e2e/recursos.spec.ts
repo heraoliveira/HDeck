@@ -147,6 +147,89 @@ test('RN-081 RN-083 RN-087 RN-088 RN-089 live falsa: muda e offscreen, volta ap�
   }
 })
 
+test('RN-093 RN-094 RN-095 RN-085 menor qualidade disponível: canal sem 160p usa 360p30, confere o vídeo, respeita troca e recuperação', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c] = await criarContas(a, 1)
+    // Instalação nova: o padrão já é a menor disponível.
+    expect(await a.app.evaluate(() => (globalThis as H).hdeckTeste.motor.obterConfig().lives.qualidade)).toBe(
+      'minima',
+    )
+    a.servidor.estado.lives.semmenor = {
+      aoVivo: true,
+      raidPara: null,
+      assistidoSeg: 0,
+      variantes: ['360p30', '480p30', '720p60'],
+    }
+    const id = await a.app.evaluate(
+      (_e, conta) => (globalThis as H).hdeckTeste.motor.adicionarLive(conta, 'twitch', 'semmenor').valor.id,
+      c!,
+    )
+    const servidor = () => a.servidor.estado.lives.semmenor!
+    const emUso = () =>
+      a.app.evaluate(
+        (_e, liveId) => (globalThis as H).hdeckTeste.motor.snapshot().livesQualidade[liveId] ?? null,
+        id,
+      )
+    // O player usa a menor que o canal tem (não força um 160p que não existe) e o HDeck confirma pelo vídeo.
+    await expect.poll(() => servidor().qualidadeUsada, { timeout: 60_000 }).toBe('360p30')
+    expect(servidor().alturaVideo).toBe(360)
+    await expect.poll(emUso, { timeout: 60_000 }).toBe('360p30')
+    // Escolha manual: vale ao recarregar (RN-085).
+    await a.app.evaluate((_e, conta) => {
+      const m = (globalThis as H).hdeckTeste.motor
+      m.alterarConfig('lives.qualidade', '720p')
+      m.recarregarLivesDaConta(conta)
+    }, c!)
+    await expect.poll(() => servidor().qualidadeUsada, { timeout: 60_000 }).toBe('720p60')
+    // Recuperação depois de o processo da live cair usa a configuração vigente, não a da abertura.
+    await a.app.evaluate(({ BrowserWindow }) => {
+      ;(globalThis as H).hdeckTeste.motor.alterarConfig('lives.qualidade', 'minima')
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/live/semmenor'))
+      w?.webContents.forcefullyCrashRenderer()
+    })
+    await expect.poll(() => servidor().qualidadeUsada, { timeout: 60_000 }).toBe('360p30')
+    // E a live continua tocando (tempo assistido do servidor falso sobe).
+    const antes = servidor().assistidoSeg
+    await expect.poll(() => servidor().assistidoSeg - antes, { timeout: 20_000 }).toBeGreaterThanOrEqual(5)
+  } finally {
+    await a.fechar()
+  }
+})
+
+test('RN-094 sem playlist de qualidades nada é forçado e não há recarga em ciclo', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c] = await criarContas(a, 1)
+    a.servidor.estado.lives.semhls = { aoVivo: true, raidPara: null, assistidoSeg: 0, semPlaylist: true }
+    await a.app.evaluate(
+      (_e, conta) => (globalThis as H).hdeckTeste.motor.adicionarLive(conta, 'twitch', 'semhls'),
+      c!,
+    )
+    const pagina = () =>
+      a.app.evaluate(async ({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/live/semhls'))
+        if (!w) return null
+        return {
+          preferencia: await w.webContents.executeJavaScript("localStorage.getItem('video-quality')"),
+          depurando: w.webContents.debugger.isAttached(),
+        }
+      })
+    await expect.poll(pagina).not.toBeNull()
+    // Passado o prazo de 45 s, a captura é desligada e o localStorage do player ficou intocado.
+    await expect.poll(async () => (await pagina())?.depurando, { timeout: 70_000 }).toBe(false)
+    expect((await pagina())?.preferencia).toBeNull()
+    const antes = a.servidor.estado.lives.semhls!.assistidoSeg
+    await expect
+      .poll(() => a.servidor.estado.lives.semhls!.assistidoSeg - antes, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(5)
+  } finally {
+    await a.fechar()
+  }
+})
+
 test('RN-174 RN-175 Configurações: buscar "live" encontra as opções; mudar vale na hora e persiste', async () => {
   const servidor = await iniciarServidorFalso()
   const a = await abrirApp({ servidor })

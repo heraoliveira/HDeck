@@ -1,5 +1,5 @@
 {
-  "versao": 1,
+  "versao": 2,
   "twitch": {
     "urlCanal": "https://www.twitch.tv/{canal}",
     "dominios": ["twitch.tv", "www.twitch.tv", "m.twitch.tv"],
@@ -10,13 +10,8 @@
     "qualidade": {
       "tipo": "localStorage",
       "chave": "video-quality",
-      "valores": {
-        "160p": "{\"default\":\"160p30\"}",
-        "360p": "{\"default\":\"360p30\"}",
-        "480p": "{\"default\":\"480p30\"}",
-        "720p": "{\"default\":\"720p30\"}",
-        "auto": "{\"default\":\"auto\"}"
-      }
+      "modelo": "{\"default\":\"{grupo}\"}",
+      "auto": "{\"default\":\"auto\"}"
     }
   },
   "kick": {
@@ -29,7 +24,8 @@
     "qualidade": {
       "tipo": "localStorage",
       "chave": "stream_quality",
-      "valores": { "160p": "160", "360p": "360", "480p": "480", "720p": "720", "auto": "auto" }
+      "modelo": "{altura}",
+      "auto": "auto"
     }
   }
 }

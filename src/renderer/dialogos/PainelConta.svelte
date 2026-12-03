@@ -104,6 +104,15 @@ function mover(grupoId: string) {
       <span class="pequeno">{Math.round(c.zoom * 100)}%</span>
       <button class="icone-botao" aria-label="+" onclick={() => zoom(0.1)}>+</button>
     </div>
+    <!-- RN-020/RN-021: aceleração por hardware desta conta (a mesma opção da edição da conta). -->
+    <div class="pf-linha">
+      <Icone nome="raio" /><span class="cresce">{t('pc.aceleracao')}</span>
+      <Interruptor ligado={c.aceleracaoHardware} rotulo={t('pc.aceleracao')} aoMudar={(v) => chamar('contas.editar', { id, aceleracaoHardware: v })} />
+    </div>
+    <div class="pf-dica">{t('pc.aceleracaoDica')}</div>
+    {#if est?.aceleracaoPendente}
+      <div class="pf-dica aviso" role="status">{t('pc.aceleracaoReiniciar')}</div>
+    {/if}
     <div class="pf-linha"><Icone nome="folha" />{t('pc.foraDaTela')}</div>
     <div class="pf-segmento tres" role="radiogroup" aria-label={t('pc.foraDaTela')}>
       {#each [['padrao_do_jogo', t('conta.politicaPadrao')], ['manter', t('pg.farmando')], ['economizar', t('pg.economizar')]] as [v, r] (v)}
@@ -150,5 +159,8 @@ function mover(grupoId: string) {
 <style>
   .tres {
     grid-template-columns: 1fr 1fr 1fr !important;
+  }
+  .aviso {
+    color: var(--dourado);
   }
 </style>

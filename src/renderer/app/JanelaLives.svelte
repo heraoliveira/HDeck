@@ -31,6 +31,8 @@ const live = $derived(daConta.find((l) => l.id === selecionada) ?? null)
 const nomeP = (p: PlataformaLive) => t(p === 'twitch' ? 'lives.twitch' : 'lives.kick')
 const estado = (l: Live) => s.livesEstado[l.id] ?? 'desligada'
 const aoVivo = (l: Live) => l.ligada && estado(l) === 'tocando'
+// RN-093: a qualidade que o player está usando (ex.: "160p30"), quando a transmissão já confirmou.
+const qualidade = (l: Live) => (aoVivo(l) ? s.livesQualidade?.[l.id] : undefined)
 
 async function ligar(l: Live, ligada: boolean) {
   const r = await chamar<'lives.ligar', { ok: boolean; erro?: string }>('lives.ligar', { id: l.id, ligada })
@@ -113,7 +115,7 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
     <strong>{t('lj.titulo')}</strong>
     {#if live}
       <span class="url">{urlDe(live)}</span>
-      <span class="estado" class:vivo={aoVivo(live)}>● {tDinamico(`lives.estado.${estado(live)}`)}</span>
+      <span class="estado" class:vivo={aoVivo(live)}>● {tDinamico(`lives.estado.${estado(live)}`)}{#if qualidade(live)} · {qualidade(live)}{/if}</span>
     {/if}
     <span class="cresce"></span>
     {#if conta}
@@ -156,7 +158,7 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
               <span class="selo {l.plataforma}">{l.plataforma === 'twitch' ? 'T' : 'K'}</span>
               <span class="cresce texto">
                 <span class="canal">{l.canal}</span>
-                <span class="pequeno" class:vivo={aoVivo(l)}>● {l.ligada ? tDinamico(`lives.estado.${estado(l)}`) : t('lives.estado.desligada')}{#if l.ligada && loja.metricas?.porLive?.[l.id]} · {Math.round(loja.metricas.porLive[l.id]!.ramMb)} MB{/if}</span>
+                <span class="pequeno" class:vivo={aoVivo(l)}>● {l.ligada ? tDinamico(`lives.estado.${estado(l)}`) : t('lives.estado.desligada')}{#if qualidade(l)} · {qualidade(l)}{/if}{#if l.ligada && loja.metricas?.porLive?.[l.id]} · {Math.round(loja.metricas.porLive[l.id]!.ramMb)} MB{/if}</span>
               </span>
             </button>
             <button class="icone-botao liga" class:ligada={l.ligada} aria-label={l.ligada ? t('lj.desligar') : t('lj.ligar')} title={l.ligada ? t('lj.desligar') : t('lj.ligar')} onclick={() => ligar(l, !l.ligada)}><Icone nome="ligar" tamanho={14} /></button>
