@@ -1,13 +1,14 @@
 {
-  "versao": 3,
+  "versao": 4,
   "twitch": {
     "urlCanal": "https://www.twitch.tv/{canal}",
     "dominios": ["twitch.tv", "www.twitch.tv", "m.twitch.tv"],
     "video": "video",
     "aoVivo": ".live-indicator-container, [data-a-target='animated-channel-viewers-count'], .tw-channel-status-text-indicator",
     "offline": "[data-a-target='player-overlay-offline'], .offline-recommendations-video-player, .channel-status-info--offline, .channel-root__player--offline, .channel-root__info--offline, .home-offline-hero, [data-a-target='home-offline-carousel']",
-    "ignorarDentro": "[data-a-target='home-offline-carousel'], [data-a-target^='side-nav'], .side-nav, nav, aside",
+    "ignorarDentro": "[data-a-target='home-offline-carousel'], [data-a-target^='home-shelf'], .tw-tower, [data-a-target^='side-nav'], .side-nav, nav, aside",
     "pedeLogin": "[data-a-target='login-button']",
+    "bonus": ".claimable-bonus__icon, [data-test-selector='community-points-claim'], button[data-a-target='chat-claim-bonus-button'], .community-points-summary button[aria-label*='claim' i], .community-points-summary button[aria-label*='resgatar' i], button[aria-label='Claim Bonus' i], button[aria-label='Resgatar bônus' i]",
     "qualidade": {
       "tipo": "localStorage",
       "chave": "video-quality",

@@ -104,6 +104,8 @@ export interface PaginaLive {
   carregar(url: string, qualidade: string): void
   fechar(): void
   lerEstado(): Promise<EstadoLidoLive>
+  /** RN-090: clica no botão de resgatar bônus, se estiver lá e habilitado; true se clicou. */
+  resgatarBonus(): Promise<boolean>
   mostrar(somLigado: boolean): void
   esconder(): void
   definirEconomico(ligado: boolean): void

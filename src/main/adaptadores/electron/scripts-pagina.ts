@@ -1,6 +1,7 @@
 /**
  * Scripts que rodam num MUNDO ISOLADO da página (executeJavaScriptInIsolatedWorld).
  * Só leem o DOM (e, no "Preencher login", só preenchem campos). Nunca clicam nem enviam (RN-001, RN-142).
+ * O único clique do HDeck (bônus da Twitch, RN-090) mora à parte, em scripts-bonus-live.ts.
  * Nada é injetado no mundo da página do jogo.
  */
 
@@ -144,6 +145,8 @@ export function scriptEstadoLive(s: {
       pedeLogin: todos(${json(s.pedeLogin)}).length > 0 && vids.length === 0,
       tocando,
       gravado,
+      // RN-094: altura real do vídeo (o maior tocando), para a qualidade mostrada ser a de verdade.
+      altura: vids.filter((v) => tocandoV(v)).reduce((m, v) => Math.max(m, v.videoHeight || 0), 0),
     };
   })()`
 }

@@ -2,22 +2,37 @@ import { type SeletoresPlataforma, seletoresDasLives } from '@shared/dados/catal
 import { PADROES } from '@shared/dados/padroes-config.ts'
 import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import { dominioDe, dominioPertence } from '@shared/util/texto.ts'
-import { BrowserWindow, nativeImage, shell, WebContentsView } from 'electron'
+import { BrowserWindow, nativeImage, shell, type WebContents, WebContentsView } from 'electron'
 import { z } from 'zod'
 import {
   escolherVariante,
   lerPlaylistMestre,
   type SituacaoQualidade,
   type VarianteLive,
+  VigiaAltura,
   valorDaVariante,
 } from '../../nucleo/lives/qualidade.ts'
 import type { EstadoLidoLive, EventosLive, FabricaLives, Log, PaginaLive } from '../../nucleo/portas.ts'
+
+/** RN-090: clica no bônus numa página de live; falha ou página fechada = não clicou. */
+async function clicarBonus(wc: WebContents | null | undefined, seletor: string): Promise<boolean> {
+  if (!wc || wc.isDestroyed()) return false
+  try {
+    const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
+      { code: scriptResgatarBonus(seletor) },
+    ])
+    return r === true
+  } catch {
+    return false
+  }
+}
 
 /** Sessão das lives de uma conta (no Electron; as contas em si moram no WebView2, ADR 0014). */
 const particaoDa = (contaId: string) => `persist:live-${contaId}`
 
 import { bitmapLogo } from './icones.ts'
 import { CapturaPlaylist } from './live-playlist.ts'
+import { scriptResgatarBonus } from './scripts-bonus-live.ts'
 import { MUNDO_ISOLADO, scriptAlturaVideo, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
 
 const estadoSchema = z.object({
@@ -64,12 +79,18 @@ class PaginaLiveElectron implements PaginaLive {
   /** Muda a cada carregamento: temporizadores e leituras de um carregamento antigo não valem mais. */
   private geracao = 0
   private timers: ReturnType<typeof setTimeout>[] = []
+  /** Altura real do vídeo quando não bate com a escolhida (ex.: "360p"); null = bate ou não se sabe. */
+  private emUso: string | null = null
+  private situacao: SituacaoQualidade = 'desconhecida'
+  private readonly vigia = new VigiaAltura()
 
   constructor(
     private readonly live: Live,
     private readonly sel: SeletoresPlataforma,
     private readonly ev: EventosLive,
     private readonly log: Log,
+    /** A live aberta no painel da janela de lives, se houver (RN-090: o bônus vale lá também). */
+    private readonly naJanela: () => LiveNaJanela | null = () => null,
   ) {
     this.janela = new BrowserWindow({
       show: false,
@@ -97,6 +118,8 @@ class PaginaLiveElectron implements PaginaLive {
   carregar(url: string, qualidade: string): void {
     this.geracao++
     this.limparTimers()
+    this.emUso = null
+    this.vigia.zerar()
     if (qualidade !== this.modo) this.escolha = null
     this.modo = qualidade
     this.recarregou = false
@@ -196,6 +219,7 @@ class PaginaLiveElectron implements PaginaLive {
             escolhida: this.escolha?.grupo,
             altura,
           })
+          this.emUso = altura > 0 ? `${altura}p` : null
           this.informar('nao_confirmada')
         }
       })
@@ -216,10 +240,12 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   private informar(situacao: SituacaoQualidade): void {
+    this.situacao = situacao
     this.ev.qualidade?.({
       situacao,
       escolhida:
         situacao === 'plataforma' || situacao === 'desconhecida' ? null : (this.escolha?.grupo ?? null),
+      emUso: situacao === 'nao_confirmada' ? this.emUso : null,
       disponiveis: [...this.disponiveis],
     })
   }
@@ -250,7 +276,46 @@ class PaginaLiveElectron implements PaginaLive {
     if (!wc || wc.isDestroyed())
       return { aoVivo: false, offline: false, pedeLogin: false, tocando: false, gravado: false }
     const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptEstadoLive(this.sel) }])
-    return estadoSchema.parse(r)
+    const lido = estadoSchema.parse(r)
+    const altura = z.object({ altura: z.number() }).safeParse(r)
+    if (altura.success) this.vigiarAltura(altura.data.altura)
+    return lido
+  }
+
+  /** RN-094: a qualidade mostrada é a real; fora da escolhida por um tempo, aplica de novo. */
+  private vigiarAltura(altura: number): void {
+    const alvo = this.escolha?.altura
+    if (this.modo === 'auto' || !alvo) return
+    if (this.situacao !== 'confirmada' && this.situacao !== 'nao_confirmada') return
+    const r = this.vigia.ler(alvo, altura, Date.now())
+    if (!r) return
+    if (r.emUso !== this.emUso || (r.emUso === null) !== (this.situacao === 'confirmada')) {
+      this.emUso = r.emUso
+      this.informar(r.emUso === null ? 'confirmada' : 'nao_confirmada')
+    }
+    if (!r.reaplicar) return
+    this.log.aviso('qualidade da live mudou sozinha; aplicando de novo', {
+      plataforma: this.live.plataforma,
+      escolhida: this.escolha?.grupo,
+      altura,
+    })
+    this.carregar(this.janela.webContents.getURL(), this.modo)
+  }
+
+  /**
+   * RN-090: procura o bônus em toda página desta live: a oculta, a janela "Mostrar" e a live aberta no painel
+   * da janela de lives. Clicou em qualquer uma = resgatou (o bônus é da conta da Twitch, vale para todas).
+   */
+  async resgatarBonus(): Promise<boolean> {
+    const sel = this.sel.bonus
+    if (!sel) return false
+    const paginas = [
+      this.janela.webContents,
+      this.visivel?.webContents,
+      this.naJanela()?.paginaDa(this.live.id),
+    ]
+    const r = await Promise.all(paginas.map((wc) => clicarBonus(wc, sel)))
+    return r.includes(true)
   }
 
   /** RN-083: "Mostrar" abre a live numa janela pequena visível, na mesma sessão. */
@@ -311,7 +376,13 @@ export class FabricaLivesElectron implements FabricaLives {
 
   criar(live: Live, eventos: EventosLive): PaginaLive {
     this.log.info('abrindo live', { plataforma: live.plataforma })
-    return new PaginaLiveElectron(live, this.seletores[live.plataforma], eventos, this.log)
+    return new PaginaLiveElectron(
+      live,
+      this.seletores[live.plataforma],
+      eventos,
+      this.log,
+      () => this.naJanela,
+    )
   }
 
   urlDoCanal(plataforma: PlataformaLive, canal: string): string {
@@ -419,6 +490,12 @@ export class LiveNaJanela {
     if (this.janela && !this.janela.isDestroyed()) this.janela.contentView.removeChildView(v)
     if (!v.webContents.isDestroyed()) v.webContents.close()
     this.janela = null
+  }
+
+  /** A página da live no painel, se for a desta live (RN-090). */
+  paginaDa(liveId: string): WebContents | null {
+    const wc = this.view?.webContents
+    return wc && !wc.isDestroyed() && this.liveId === liveId ? wc : null
   }
 
   /** A live aberta agora e o processo dela (para o consumo contar na conta e na live). */

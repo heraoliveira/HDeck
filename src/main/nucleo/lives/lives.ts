@@ -8,13 +8,16 @@ export type AvisosLive = {
   voltou(live: Live): void
   pedeLogin(live: Live): void
   mudou(liveId: string, estado: EstadoLive): void
+  /** RN-090: o bônus da live foi resgatado. */
+  bonus?(live: Live): void
 }
 
 /**
  * RN-096: o que uma leitura da página permite afirmar.
  * - `ao_vivo`: há sinal de ao vivo, ou um vídeo ao vivo (sem duração) tocando, e nenhum sinal de offline;
  * - `offline_confirmado`: a página mostra que está offline, ou toca um vídeo gravado (a página do canal depois
- *   que a live acaba), e nenhum sinal de ao vivo;
+ *   que a live acaba), e nenhum sinal de ao vivo; com marca de offline e nenhum vídeo ao vivo tocando, um selo
+ *   de ao vivo não impede (é de outro canal da página);
  * - `pede_login`: a plataforma pede login (e não há vídeo);
  * - `estado_desconhecido`: falha de leitura, página carregando, sinais contraditórios ou nenhum sinal.
  */
@@ -26,7 +29,9 @@ export function classificarLeitura(l: EstadoLidoLive | null): Leitura {
   // Um vídeo gravado tocando na página do canal (vídeo anterior, clipe) é a tela de canal offline, não a live.
   // Na tela offline, um player ao vivo tocando é de outro canal (recomendado) e não conta.
   if (l.offline || l.gravado === true) {
-    if (l.aoVivo) return 'estado_desconhecido'
+    // Marca de offline e nenhum vídeo ao vivo tocando: um selo "AO VIVO" que sobrou é de outro canal
+    // (vitrine da página inicial do canal), não desta live.
+    if (l.aoVivo && (l.tocando || !l.offline)) return 'estado_desconhecido'
     if (!l.offline && l.tocando) return 'estado_desconhecido' // gravado e ao vivo tocando juntos
     return 'offline_confirmado'
   }
@@ -52,6 +57,8 @@ type Viva = {
   /** Leituras inconclusivas seguidas fora da conferência (só para o registro). */
   desconhecidas: number
   qualidade: QualidadeLive | null
+  /** RN-090: quando o botão de bônus foi procurado pela última vez; null = ainda não nesta página. */
+  bonusEm: number | null
 }
 
 const LER_A_CADA_MS = 30_000
@@ -61,10 +68,13 @@ const ESPERA_CONFERIR_MS = 20_000
 const TENTATIVAS_CONFERIR = 3
 /** RN-096: leituras inconclusivas seguidas de uma live aberta que vão para o registro. */
 const REGISTRAR_DESCONHECIDAS = 3
+/** RN-090: de quanto em quanto tempo a live tocando procura o botão de resgatar bônus. */
+export const BONUS_A_CADA_MS = 5 * 60_000
 
 /**
  * Lives da Twitch e da Kick (Seção 8). Decide quais páginas de live existem e reage ao que elas
- * mostram. Nunca clica em nada (RN-090): só abre, lê, grava a qualidade do player e fecha.
+ * mostram. Só abre, lê, grava a qualidade do player e fecha; o único clique é no botão de resgatar
+ * bônus da Twitch (RN-090), procurado a cada 5 min nas lives que estão tocando.
  * Cada live tem um ciclo de vida só (docs/REGRAS.md, 7.1): um temporizador por vez, uma leitura
  * por vez, e toda resposta que chega depois de a live mudar de página é ignorada.
  */
@@ -233,6 +243,21 @@ export class ControleLives {
     v.encerradaEm = null
     this.mudar(v, 'tocando')
     if (antes === 'encerrada') this.avisos.voltou(v.live) // player mantido aberto (RN-088 desligada)
+    await this.resgatarBonus(v, pagina)
+  }
+
+  /** RN-090: na live tocando, procura o botão de bônus na primeira leitura e depois a cada 5 min. */
+  private async resgatarBonus(v: Viva, pagina: PaginaLive): Promise<void> {
+    const agora = this.relogio.agora()
+    if (v.bonusEm !== null && agora - v.bonusEm < BONUS_A_CADA_MS) return
+    v.bonusEm = agora
+    let clicou = false
+    try {
+      clicou = await pagina.resgatarBonus()
+    } catch {
+      return
+    }
+    if (clicou && this.atual(v, pagina)) this.avisos.bonus?.(v.live)
   }
 
   private abrir(live: Live): void {
@@ -248,6 +273,7 @@ export class ControleLives {
       tentativas: 0,
       desconhecidas: 0,
       qualidade: null,
+      bonusEm: null,
     }
     this.vivas.set(live.id, viva)
     this.abrirPagina(viva)
@@ -255,6 +281,7 @@ export class ControleLives {
   }
 
   private abrirPagina(v: Viva): void {
+    v.bonusEm = null
     const pagina = this.fabrica.criar(v.live, {
       carregou: () => {
         if (!this.atual(v, pagina)) return

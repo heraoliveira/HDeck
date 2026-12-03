@@ -55,6 +55,13 @@ describe('geral', () => {
     expect(scripts).not.toMatch(/\.click\(|dispatchEvent\(new (Mouse|Pointer|Keyboard)Event/)
   })
 
+  it('RN-001 RN-090 o único clique do HDeck é o do bônus da live da Twitch, num arquivo à parte', () => {
+    const comClique = arquivos('src')
+      .filter((a) => /\.(ts|svelte)$/.test(a) && /\.click\(/.test(readFileSync(a, 'utf8')))
+      .map((a) => a.replaceAll('\\', '/'))
+    expect(comClique).toEqual(['src/main/adaptadores/electron/scripts-bonus-live.ts'])
+  })
+
   it('RN-003 sem anúncios, telemetria ou analytics: só as 4 dependências de produção', () => {
     expect(Object.keys(pacote.dependencies).sort()).toEqual([
       'electron-log',

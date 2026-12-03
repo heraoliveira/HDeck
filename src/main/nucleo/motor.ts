@@ -252,6 +252,7 @@ export class Motor {
             }),
           ),
         mudou: () => this.emitirEstado(),
+        bonus: (l) => d.log.info('bônus da live resgatado', { plataforma: l.plataforma }),
       },
       d.log,
     )
@@ -379,8 +380,11 @@ export class Motor {
     const livesEstado: Record<string, EstadoLive> = {}
     for (const l of this.lives) livesEstado[l.id] = this.controleLives.estado(l.id)
     const livesQualidade: Record<string, string> = {}
-    for (const [id, q] of Object.entries(this.controleLives.qualidades()))
-      if (q.escolhida) livesQualidade[id] = q.escolhida
+    for (const [id, q] of Object.entries(this.controleLives.qualidades())) {
+      // RN-094: com o vídeo noutra altura, a lista mostra a real, não a escolhida.
+      const rotulo = q.emUso ?? q.escolhida
+      if (rotulo) livesQualidade[id] = rotulo
+    }
     return {
       config: this.config,
       jogos: this.jogos,

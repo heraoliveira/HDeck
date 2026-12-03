@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ControleLives } from '../../src/main/nucleo/lives/lives.ts'
+import { BONUS_A_CADA_MS, ControleLives } from '../../src/main/nucleo/lives/lives.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
 import type { Live } from '../../src/shared/tipos/dominio.ts'
 import { FabricaLivesFalsa, logMudo } from '../falsos/paginas.ts'
@@ -200,7 +200,7 @@ describe('lives', () => {
     expect(m.avisos).toEqual(['login:a'])
   })
 
-  it('RN-090 o controle só abre, lê e fecha (a interface da página não tem clicar)', () => {
+  it('RN-090 o controle só abre, lê e fecha; o único clique é o do bônus', () => {
     const m = montar()
     m.c.sincronizar([live('a')], new Set(['c1']))
     const p = m.fab.abertas()[0]!
@@ -211,5 +211,28 @@ describe('lives', () => {
     expect(m.c.estados()).toEqual({ a: 'abrindo' })
     m.c.parar()
     expect(m.fab.abertas()).toEqual([])
+  })
+
+  it('RN-090 resgata o bônus da Twitch sozinho nas lives tocando: na primeira leitura e depois a cada 5 min', async () => {
+    const m = montar()
+    m.c.sincronizar([live('a'), live('b')], new Set(['c1']))
+    const [pa, pb] = m.fab.abertas()
+    pa!.bonusDisponivel = true
+    await m.c.lerTodas()
+    expect(pa!.bonusResgatados).toBe(1)
+    expect(pa!.bonusProcurado).toBe(1)
+    // Leituras a cada 30 s não procuram de novo antes de 5 min.
+    pa!.bonusDisponivel = true
+    pb!.estadoLido = { aoVivo: false, offline: true, pedeLogin: false, tocando: false }
+    pb!.bonusDisponivel = true
+    await m.r.avancarAsync(BONUS_A_CADA_MS - 30_000)
+    expect(pa!.leituras).toBeGreaterThan(5)
+    expect(pa!.bonusProcurado).toBe(1)
+    await m.r.avancarAsync(30_000)
+    expect(pa!.bonusProcurado).toBe(2)
+    expect(pa!.bonusResgatados).toBe(2)
+    // Live encerrada (offline) não procura o bônus.
+    expect(pb!.bonusProcurado).toBe(1)
+    m.c.parar()
   })
 })

@@ -25,6 +25,8 @@ export type SituacaoQualidade = 'plataforma' | 'aplicada' | 'confirmada' | 'nao_
 export type QualidadeLive = {
   situacao: SituacaoQualidade
   escolhida: string | null
+  /** RN-094: altura real do vídeo quando não bate com a escolhida (ex.: "360p"); é o que aparece na lista. */
+  emUso?: string | null | undefined
   disponiveis: string[]
 }
 
@@ -86,4 +88,40 @@ export function escolherVariante(variantes: readonly VarianteLive[], modo: strin
 /** Valor que o player da plataforma guarda para a variante (modelo do catálogo de seletores). */
 export function valorDaVariante(modelo: string, v: VarianteLive): string {
   return modelo.replaceAll('{grupo}', v.grupo).replaceAll('{altura}', String(v.altura))
+}
+
+/** RN-094: leituras seguidas fora da escolhida antes de aplicar de novo (anúncios passam antes disso). */
+export const LEITURAS_FORA_DA_ESCOLHA = 4
+/** RN-094: aplicar a qualidade de novo no máximo uma vez neste intervalo. */
+export const REAPLICAR_A_CADA_MS = 10 * 60_000
+
+/**
+ * RN-094: vigia a altura do vídeo depois de conferida a qualidade, a cada leitura da live.
+ * `emUso` é a altura real quando não bate com a escolhida (ex.: "360p"), para a lista mostrar a verdade;
+ * `reaplicar` pede para aplicar a escolha de novo (sem ciclo: no máximo uma vez a cada 10 min).
+ */
+export class VigiaAltura {
+  private fora = 0
+  private reaplicadaEm: number | null = null
+
+  zerar(): void {
+    this.fora = 0
+  }
+
+  /** null = leitura sem vídeo tocando (carregando, pausado): nada muda. */
+  ler(alvo: number, altura: number, agora: number): { emUso: string | null; reaplicar: boolean } | null {
+    if (altura <= 0) return null
+    if (altura === alvo) {
+      this.fora = 0
+      return { emUso: null, reaplicar: false }
+    }
+    this.fora++
+    const podeReaplicar = this.reaplicadaEm === null || agora - this.reaplicadaEm >= REAPLICAR_A_CADA_MS
+    const reaplicar = this.fora >= LEITURAS_FORA_DA_ESCOLHA && podeReaplicar
+    if (reaplicar) {
+      this.reaplicadaEm = agora
+      this.fora = 0
+    }
+    return { emUso: `${altura}p`, reaplicar }
+  }
 }

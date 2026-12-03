@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   escolherVariante,
+  LEITURAS_FORA_DA_ESCOLHA,
   lerPlaylistMestre,
+  REAPLICAR_A_CADA_MS,
   type VarianteLive,
+  VigiaAltura,
   valorDaVariante,
 } from '../../src/main/nucleo/lives/qualidade.ts'
 import { seletoresDasLives } from '../../src/shared/dados/catalogo.ts'
@@ -156,5 +159,33 @@ describe('qualidade das lives', () => {
     expect(valorDaVariante(s.kick.qualidade.modelo, v)).toBe('360')
     expect(s.twitch.qualidade.auto).toBe('{"default":"auto"}')
     expect(s.kick.qualidade.auto).toBe('auto')
+  })
+})
+
+describe('lives: vigia da qualidade (RN-094)', () => {
+  it('RN-094 a qualidade mostrada é a real do vídeo; fora da escolhida por 4 leituras, aplica de novo, no máximo a cada 10 min', () => {
+    const v = new VigiaAltura()
+    let t = 0
+    const ler = (altura: number) => {
+      t += 30_000
+      return v.ler(160, altura, t)
+    }
+    expect(ler(160)).toEqual({ emUso: null, reaplicar: false })
+    expect(ler(0)).toBeNull() // sem vídeo tocando: nada muda
+    // O player subiu sozinho para 360p: a lista mostra 360p na hora.
+    for (let i = 1; i < LEITURAS_FORA_DA_ESCOLHA; i++)
+      expect(ler(360)).toEqual({ emUso: '360p', reaplicar: false })
+    expect(ler(360)).toEqual({ emUso: '360p', reaplicar: true })
+    // Sem ciclo: dentro dos 10 min não aplica de novo, mesmo que continue fora.
+    for (let i = 0; i < 8; i++) expect(ler(360)?.reaplicar).toBe(false)
+    // Continua fora: passados os 10 min, aplica de novo na próxima leitura.
+    t += REAPLICAR_A_CADA_MS
+    expect(ler(360)?.reaplicar).toBe(true)
+    // Um anúncio curto (menos de 4 leituras) não pede recarga; ao voltar, a escolhida aparece de novo.
+    t += REAPLICAR_A_CADA_MS
+    ler(720)
+    ler(720)
+    expect(ler(160)).toEqual({ emUso: null, reaplicar: false })
+    expect(ler(720)).toEqual({ emUso: '720p', reaplicar: false })
   })
 })
