@@ -14,6 +14,8 @@ const seletoresPlataforma = z.object({
   aoVivo: z.string(),
   offline: z.string(),
   pedeLogin: z.string(),
+  /** RN-090: botão de resgatar o bônus do chat. Só a Twitch tem; a Kick não tem esse botão. */
+  bonus: z.string().optional(),
   qualidade: z.object({
     tipo: z.literal('localStorage'),
     chave: z.string(),

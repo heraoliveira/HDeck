@@ -244,6 +244,7 @@ export class Motor {
           }),
         ),
       mudou: () => this.emitirEstado(),
+      bonus: (l) => this.d.log.info('bônus da live resgatado', { plataforma: l.plataforma }),
     })
     const discordUrl = d.endpoints?.discord ?? ((u: string) => u)
     const telegramUrl =

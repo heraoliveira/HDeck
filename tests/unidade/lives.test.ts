@@ -192,7 +192,7 @@ describe('lives', () => {
     expect(m.avisos).toEqual(['login:a'])
   })
 
-  it('RN-090 o controle só abre, lê e fecha (a interface da página não tem clicar)', () => {
+  it('RN-090 o controle só abre, lê e fecha; o único clique é o do bônus', () => {
     const m = montar()
     m.c.sincronizar([live('a')], new Set(['c1']))
     const p = m.fab.abertas()[0]!
@@ -203,5 +203,31 @@ describe('lives', () => {
     expect(m.c.estados()).toEqual({ a: 'abrindo' })
     m.c.parar()
     expect(m.fab.abertas()).toEqual([])
+  })
+
+  it('RN-090 resgata o bônus da Twitch sozinho nas lives tocando, a cada leitura', async () => {
+    const m = montar()
+    const resgates: string[] = []
+    const c = new ControleLives(m.r, () => m.config, m.fab, {
+      encerrou: () => {},
+      voltou: () => {},
+      pedeLogin: () => {},
+      mudou: () => {},
+      bonus: (l) => resgates.push(l.id),
+    })
+    c.sincronizar([live('a'), live('b', 'c1', { plataforma: 'kick' })], new Set(['c1']))
+    const [pa, pb] = m.fab.abertas().slice(-2)
+    await c.lerTodas()
+    expect(resgates).toEqual([])
+    pa!.bonusDisponivel = true
+    await c.lerTodas()
+    expect(pa!.bonusResgatados).toBe(1)
+    expect(resgates).toEqual(['a'])
+    // Live encerrada (offline) não tenta resgatar.
+    pb!.estadoLido = { aoVivo: false, offline: true, pedeLogin: false, tocando: false }
+    pb!.bonusDisponivel = true
+    await c.lerTodas()
+    expect(pb!.bonusResgatados).toBe(0)
+    c.parar()
   })
 })

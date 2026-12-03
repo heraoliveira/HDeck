@@ -69,7 +69,7 @@ Regras ativas: 103 · com teste: 103
 | RN-087 | **Voltar sozinha ao canal cadastrado** (ligado): se a página for para outro canal (raid, h… | tests/e2e/recursos.spec.ts<br>tests/unidade/lives.test.ts<br>tests/unidade/shared.test.ts |
 | RN-088 | **Desligar a live que encerrar** (ligado): a live encerrada sai da memória e fica na lista… | tests/e2e/recursos.spec.ts<br>tests/unidade/lives.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/shared.test.ts |
 | RN-089 | **Ligar de novo quando voltar ao vivo** (desligado), conferindo a cada (2 h; 30 min, 1, 2,… | tests/componentes/interface.test.ts<br>tests/e2e/recursos.spec.ts<br>tests/unidade/lives.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/shared.test.ts |
-| RN-090 | O HDeck não clica em nada da live (baús, botões, anúncios). (D)… | tests/unidade/lives.test.ts |
+| RN-090 | O HDeck só clica, sozinho, no botão de resgatar bônus das lives da Twitch (a Kick não tem … | tests/unidade/geral.test.ts<br>tests/unidade/lives.test.ts |
 | RN-091 | Se a live pedir login, a conta mostra "Entre na Twitch/Kick desta conta" e avisa. (P)… | tests/unidade/lives.test.ts<br>tests/unidade/motor-casos.test.ts<br>tests/unidade/motor.test.ts |
 | RN-092 | Nenhuma janela fica aberta escondida: a live desligada (ou de conta desligada) fecha o pla… | tests/e2e/janelas.spec.ts |
 | RN-100 | **Som dos jogos** (Todas; Só a conta ativa; Nenhuma). "Conta ativa" = a última em que o us… | tests/unidade/economia.test.ts<br>tests/unidade/motor.test.ts<br>tests/unidade/shared.test.ts |

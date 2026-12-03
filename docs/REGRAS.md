@@ -20,7 +20,7 @@
 
 ## 1. Princípios
 
-- **RN-001** O HDeck não joga pelo usuário: não clica, não digita, não usa macro, não resolve captcha ou verificação humana, não envia formulários. (D/R)
+- **RN-001** O HDeck não joga pelo usuário: não clica, não digita, não usa macro, não resolve captcha ou verificação humana, não envia formulários. A única exceção é o bônus das lives da Twitch (RN-090), fora dos jogos. (D/R)
 - **RN-002** O HDeck não usa proxy, VPN, nem disfarça o navegador; todas as contas saem pelo IP do usuário. O navegador das contas se apresenta como o Edge comum, sem a marca "WebView2" (RN-154). (R; alterada D 2026-11-27)
 - **RN-003** O HDeck não tem anúncios, telemetria, analytics nem conta online. (D)
 - **RN-004** O HDeck só se conecta a: sites dos jogos abertos, Twitch/Kick com live ligada, Discord/Telegram se configurados, e o servidor de atualização. (P)
@@ -104,7 +104,7 @@
 - **RN-087** **Voltar sozinha ao canal cadastrado** (ligado): se a página for para outro canal (raid, host, clique), volta ao canal cadastrado. (R)
 - **RN-088** **Desligar a live que encerrar** (ligado): a live encerrada sai da memória e fica na lista como "encerrada". (R)
 - **RN-089** **Ligar de novo quando voltar ao vivo** (desligado), conferindo a cada (2 h; 30 min, 1, 2, 4, 6 h): o app reabre a live para ver se voltou; voltou, fica ligada; senão, desliga de novo. A opção "conferir a cada" só fica ativa com esta ligada. (R)
-- **RN-090** O HDeck não clica em nada da live (baús, botões, anúncios). (D)
+- **RN-090** O HDeck só clica, sozinho, no botão de resgatar bônus das lives da Twitch (a Kick não tem esse botão), em todas as lives da Twitch abertas e tocando, conferindo a cada 30 s. Não clica em mais nada (baús de outros tipos, anúncios, predições). Sem opção: sempre ligado. A janela oculta da live tem 1280×720 para o chat (e o botão) aparecer. (D; alterada D 2026-12-02)
 - **RN-091** Se a live pedir login, a conta mostra "Entre na Twitch/Kick desta conta" e avisa. (P)
 - **RN-092** Nenhuma janela fica aberta escondida: a live desligada (ou de conta desligada) fecha o player; live escondida não abre pop-up; pop-ups e logins de uma conta fecham com ela; ao sair do HDeck não sobra motor nem navegador. Um zelador confere a cada 30 s e fecha qualquer janela escondida que não seja da interface nem de uma live ligada. (D, 2026-11-28)
 

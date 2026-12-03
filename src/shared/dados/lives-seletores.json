@@ -7,6 +7,7 @@
     "aoVivo": ".live-indicator-container, [data-a-target='animated-channel-viewers-count'], .tw-channel-status-text-indicator",
     "offline": "[data-a-target='player-overlay-offline'], .offline-recommendations-video-player, .channel-status-info--offline",
     "pedeLogin": "[data-a-target='login-button']",
+    "bonus": "[data-test-selector='community-points-summary'] button:has(.claimable-bonus__icon), button[aria-label='Claim Bonus' i], button[aria-label='Resgatar bônus' i]",
     "qualidade": {
       "tipo": "localStorage",
       "chave": "video-quality",

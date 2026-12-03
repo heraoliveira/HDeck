@@ -7,6 +7,8 @@ export type AvisosLive = {
   voltou(live: Live): void
   pedeLogin(live: Live): void
   mudou(liveId: string, estado: EstadoLive): void
+  /** RN-090: o bônus da live foi resgatado. */
+  bonus?(live: Live): void
 }
 
 type Viva = {
@@ -24,7 +26,8 @@ const ESPERA_CONFERIR_MS = 20_000
 
 /**
  * Lives da Twitch e da Kick (Seção 8). Decide quais páginas de live existem e reage
- * ao que elas mostram. Nunca clica em nada (RN-090): só abre, lê e fecha.
+ * ao que elas mostram. Só abre, lê e fecha; o único clique é no botão de resgatar bônus da Twitch (RN-090),
+ * conferido a cada leitura (30 s) nas lives que estão tocando.
  */
 export class ControleLives {
   private vivas = new Map<string, Viva>()
@@ -164,7 +167,22 @@ export class ControleLives {
       this.encerrou(v)
       return
     }
-    if (lido.aoVivo || lido.tocando) this.mudar(v, 'tocando')
+    if (lido.aoVivo || lido.tocando) {
+      this.mudar(v, 'tocando')
+      await this.resgatarBonus(v)
+    }
+  }
+
+  /** RN-090: clica no bônus só nas lives abertas e tocando. */
+  private async resgatarBonus(v: Viva): Promise<void> {
+    if (!v.pagina || this.vivas.get(v.live.id) !== v) return
+    let clicou = false
+    try {
+      clicou = await v.pagina.resgatarBonus()
+    } catch {
+      return
+    }
+    if (clicou) this.avisos.bonus?.(v.live)
   }
 
   private abrir(live: Live, conferindo = false): void {

@@ -6,10 +6,14 @@ import { BrowserWindow, nativeImage, shell, WebContentsView } from 'electron'
 import { z } from 'zod'
 import type { EstadoLidoLive, EventosLive, FabricaLives, Log, PaginaLive } from '../../nucleo/portas.ts'
 
+/** RN-090: de quanto em quanto tempo a live da janela procura o botão de bônus. */
+const BONUS_A_CADA_MS = 30_000
+
 /** Sessão das lives de uma conta (no Electron; as contas em si moram no WebView2, ADR 0014). */
 const particaoDa = (contaId: string) => `persist:live-${contaId}`
 
 import { bitmapLogo } from './icones.ts'
+import { scriptResgatarBonus } from './scripts-bonus-live.ts'
 import { MUNDO_ISOLADO, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
 
 const estadoSchema = z.object({
@@ -96,6 +100,15 @@ class PaginaLiveElectron implements PaginaLive {
     if (!wc || wc.isDestroyed()) return { aoVivo: false, offline: false, pedeLogin: false, tocando: false }
     const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptEstadoLive(this.sel) }])
     return estadoSchema.parse(r)
+  }
+
+  async resgatarBonus(): Promise<boolean> {
+    const wc = this.janela.webContents
+    if (!this.sel.bonus || !wc || wc.isDestroyed()) return false
+    const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
+      { code: scriptResgatarBonus(this.sel.bonus) },
+    ])
+    return r === true
   }
 
   /** RN-083: "Mostrar" abre a live numa janela pequena visível, na mesma sessão. */
@@ -211,6 +224,9 @@ export class FabricaLivesElectron implements FabricaLives {
  * Uma só por vez; trocar de live ou fechar a janela solta a anterior.
  */
 export class LiveNaJanela {
+  private readonly seletores = seletoresDasLives()
+  /** RN-090: a live mostrada aqui também resgata o bônus sozinha. */
+  private bonus: ReturnType<typeof setInterval> | null = null
   private view: WebContentsView | null = null
   private janela: BrowserWindow | null = null
   private chave = ''
@@ -241,6 +257,7 @@ export class LiveNaJanela {
       this.janela = janela
       this.chave = chave
       this.liveId = liveId
+      this.bonus = setInterval(() => void this.resgatarBonus(), BONUS_A_CADA_MS)
     }
     this.view.setBounds({ x: r.x, y: r.y, width: Math.max(0, r.largura), height: Math.max(0, r.altura) })
   }
@@ -249,7 +266,21 @@ export class LiveNaJanela {
     this.view?.webContents.setAudioMuted(!ligado)
   }
 
+  private async resgatarBonus(): Promise<void> {
+    const wc = this.view?.webContents
+    if (!wc || wc.isDestroyed()) return
+    const host = dominioDe(wc.getURL())
+    if (!host) return
+    const sel = Object.values(this.seletores).find((s) => s.dominios.some((d) => dominioPertence(host, d)))
+    if (!sel?.bonus) return
+    await wc
+      .executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptResgatarBonus(sel.bonus) }])
+      .catch(() => {})
+  }
+
   fechar(): void {
+    if (this.bonus) clearInterval(this.bonus)
+    this.bonus = null
     const v = this.view
     this.view = null
     this.chave = ''

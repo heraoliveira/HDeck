@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Lives: o bônus do chat da Twitch é resgatado sozinho em todas as lives abertas da Twitch (confere a cada 30 s).
 - Barra dos grupos recolhida: as miniaturas das contas ficam na cor do grupo.
 - Ctrl+Tab mais rápido: a foto da conta que sai espera a troca terminar, a foto é processada fora da thread das páginas e o teclado vai direto para a conta nova.
 - Lives: o botão da lista desliga de verdade; live clicada no jogo abre a janela já nela; a janela lembra o tamanho; RAM/CPU das lives somam na conta e aparecem por live no painel direito.

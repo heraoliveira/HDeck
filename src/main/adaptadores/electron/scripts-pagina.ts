@@ -1,6 +1,7 @@
 /**
  * Scripts que rodam num MUNDO ISOLADO da página (executeJavaScriptInIsolatedWorld).
  * Só leem o DOM (e, no "Preencher login", só preenchem campos). Nunca clicam nem enviam (RN-001, RN-142).
+ * O único clique do HDeck (bônus da Twitch, RN-090) mora à parte, em scripts-bonus-live.ts.
  * Nada é injetado no mundo da página do jogo.
  */
 

@@ -146,6 +146,8 @@ export class PaginaLiveFalsa implements PaginaLive {
   som = false
   economico = false
   estadoLido: EstadoLidoLive = { aoVivo: true, offline: false, pedeLogin: false, tocando: true }
+  bonusDisponivel = false
+  bonusResgatados = 0
   readonly meuPid = pidSeq++
   constructor(
     readonly live: Live,
@@ -159,6 +161,12 @@ export class PaginaLiveFalsa implements PaginaLive {
   }
   async lerEstado(): Promise<EstadoLidoLive> {
     return this.estadoLido
+  }
+  async resgatarBonus(): Promise<boolean> {
+    if (!this.bonusDisponivel) return false
+    this.bonusDisponivel = false
+    this.bonusResgatados++
+    return true
   }
   mostrar(som: boolean): void {
     this.visivel = true
