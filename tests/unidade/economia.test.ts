@@ -30,6 +30,7 @@ const conta = (p: Partial<Conta> = {}): Conta => ({
   criadaEm: 0,
   otimizarAuto: { modo: 'desligado' as const, aCadaMin: 60, limiteMb: 800 },
   aceleracaoHardware: false,
+  livesSemJogo: false,
   ...p,
 })
 const grupo = (politicas = {}) => ({

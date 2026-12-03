@@ -106,21 +106,44 @@ export function scriptEnsinar(): string {
   })`
 }
 
-/** Estado de uma live (Seção 8.4): só lê elementos do player. */
+/**
+ * Estado de uma live (Seção 8.4, RN-096): só lê elementos e vídeos do player.
+ * - `aoVivo`/`offline`: sinais da página. Os de ao vivo dentro de `ignorarDentro` (barra lateral, carrossel de
+ *   recomendados da tela offline) não contam: são de outros canais.
+ * - `tocando`: um vídeo tocando com duração sem fim (transmissão ao vivo; um vídeo gravado tem duração).
+ * - `gravado`: um vídeo gravado tocando (vídeo anterior, clipe, trailer): é o que a Twitch e a Kick tocam na
+ *   página do canal quando a live acaba. Anúncios curtos (menos de 60 s) não contam.
+ */
 export function scriptEstadoLive(s: {
   video: string
   aoVivo: string
   offline: string
   pedeLogin: string
+  ignorarDentro?: string | undefined
+  offlineTexto?: { area: string; texto: string } | undefined
 }): string {
   return `(() => {
-    const q = (x) => { try { return document.querySelector(x) } catch { return null } };
-    const v = q(${json(s.video)});
+    const todos = (x) => { try { return [...document.querySelectorAll(x)] } catch { return [] } };
+    const fora = ${json(s.ignorarDentro ?? '')};
+    const conta = (e) => { if (!fora) return true; try { return !e.closest(fora) } catch { return true } };
+    const vids = todos(${json(s.video)});
+    const tocandoV = (v) => !v.paused && !v.ended && v.readyState >= 2;
+    const tocando = vids.some((v) => tocandoV(v) && !Number.isFinite(v.duration));
+    const gravado = vids.some((v) => tocandoV(v) && Number.isFinite(v.duration) && v.duration >= 60);
+    const ot = ${json(s.offlineTexto ?? null)};
+    let offTexto = false;
+    if (ot) {
+      const re = new RegExp(ot.texto, 'i');
+      for (const a of todos(ot.area))
+        for (const e of a.querySelectorAll('div,span,p'))
+          if (e.childElementCount === 0 && re.test((e.textContent || '').trim())) { offTexto = true; break }
+    }
     return {
-      aoVivo: !!q(${json(s.aoVivo)}),
-      offline: !!q(${json(s.offline)}),
-      pedeLogin: !!q(${json(s.pedeLogin)}) && !v,
-      tocando: !!v && !v.paused && v.readyState >= 2,
+      aoVivo: todos(${json(s.aoVivo)}).some(conta),
+      offline: todos(${json(s.offline)}).length > 0 || offTexto,
+      pedeLogin: todos(${json(s.pedeLogin)}).length > 0 && vids.length === 0,
+      tocando,
+      gravado,
     };
   })()`
 }
@@ -133,7 +156,14 @@ export function scriptQualidade(chave: string, valor: string): string {
   } catch { return false } })()`
 }
 
-/** Altura do vídeo que está tocando (RN-094: conferir a qualidade aplicada). Só lê. */
+/**
+ * Altura do vídeo que está tocando (RN-094: conferir a qualidade aplicada). Só lê. A Kick tem vídeos de
+ * anúncio na mesma página: vale o maior vídeo tocando, ou o primeiro se nenhum toca.
+ */
 export function scriptAlturaVideo(seletorVideo: string): string {
-  return `(() => { try { const v = document.querySelector(${json(seletorVideo)}); return v ? v.videoHeight : 0 } catch { return 0 } })()`
+  return `(() => { try {
+    const vs = [...document.querySelectorAll(${json(seletorVideo)})];
+    const t = vs.filter((v) => !v.paused && v.readyState >= 2).map((v) => v.videoHeight);
+    return t.length ? Math.max(...t) : (vs[0] ? vs[0].videoHeight : 0);
+  } catch { return 0 } })()`
 }

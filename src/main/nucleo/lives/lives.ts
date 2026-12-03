@@ -12,8 +12,9 @@ export type AvisosLive = {
 
 /**
  * RN-096: o que uma leitura da página permite afirmar.
- * - `ao_vivo`: há sinal de ao vivo, ou o vídeo está tocando, e nenhum sinal de offline;
- * - `offline_confirmado`: a página mostra que está offline e nenhum sinal de ao vivo;
+ * - `ao_vivo`: há sinal de ao vivo, ou um vídeo ao vivo (sem duração) tocando, e nenhum sinal de offline;
+ * - `offline_confirmado`: a página mostra que está offline, ou toca um vídeo gravado (a página do canal depois
+ *   que a live acaba), e nenhum sinal de ao vivo;
  * - `pede_login`: a plataforma pede login (e não há vídeo);
  * - `estado_desconhecido`: falha de leitura, página carregando, sinais contraditórios ou nenhum sinal.
  */
@@ -22,7 +23,13 @@ export type Leitura = 'ao_vivo' | 'offline_confirmado' | 'pede_login' | 'estado_
 export function classificarLeitura(l: EstadoLidoLive | null): Leitura {
   if (!l) return 'estado_desconhecido'
   if (l.pedeLogin) return 'pede_login'
-  if (l.offline) return l.aoVivo ? 'estado_desconhecido' : 'offline_confirmado'
+  // Um vídeo gravado tocando na página do canal (vídeo anterior, clipe) é a tela de canal offline, não a live.
+  // Na tela offline, um player ao vivo tocando é de outro canal (recomendado) e não conta.
+  if (l.offline || l.gravado === true) {
+    if (l.aoVivo) return 'estado_desconhecido'
+    if (!l.offline && l.tocando) return 'estado_desconhecido' // gravado e ao vivo tocando juntos
+    return 'offline_confirmado'
+  }
   if (l.aoVivo || l.tocando) return 'ao_vivo'
   return 'estado_desconhecido'
 }

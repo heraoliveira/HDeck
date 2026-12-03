@@ -1,11 +1,12 @@
 {
-  "versao": 2,
+  "versao": 3,
   "twitch": {
     "urlCanal": "https://www.twitch.tv/{canal}",
     "dominios": ["twitch.tv", "www.twitch.tv", "m.twitch.tv"],
     "video": "video",
     "aoVivo": ".live-indicator-container, [data-a-target='animated-channel-viewers-count'], .tw-channel-status-text-indicator",
-    "offline": "[data-a-target='player-overlay-offline'], .offline-recommendations-video-player, .channel-status-info--offline",
+    "offline": "[data-a-target='player-overlay-offline'], .offline-recommendations-video-player, .channel-status-info--offline, .channel-root__player--offline, .channel-root__info--offline, .home-offline-hero, [data-a-target='home-offline-carousel']",
+    "ignorarDentro": "[data-a-target='home-offline-carousel'], [data-a-target^='side-nav'], .side-nav, nav, aside",
     "pedeLogin": "[data-a-target='login-button']",
     "qualidade": {
       "tipo": "localStorage",
@@ -18,8 +19,10 @@
     "urlCanal": "https://kick.com/{canal}",
     "dominios": ["kick.com", "www.kick.com"],
     "video": "video",
-    "aoVivo": "[data-testid='live-indicator'], .live-badge",
-    "offline": "[data-testid='offline-banner'], .offline-banner",
+    "aoVivo": "[data-testid='live-indicator'], .live-badge, main [data-testid='viewer-count'], main [data-testid='livestream-title']",
+    "offline": "[data-testid='offline-banner'], .offline-banner, main [data-testid='recently-streamed-categories']",
+    "ignorarDentro": "nav, aside, [data-testid^='sidebar'], [data-testid='category-card-root']",
+    "offlineTexto": { "area": "main [class*='group/frame']", "texto": "^(offline|desconectad[oa])$" },
     "pedeLogin": "[data-testid='login'], button[data-test='login']",
     "qualidade": {
       "tipo": "localStorage",

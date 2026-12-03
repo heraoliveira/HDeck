@@ -30,6 +30,8 @@ let painel = $state(false)
 let pronto = $state(false)
 /** Último clique na interface. */
 let ultimoToque = 0
+/** Quando a janela voltou a ser a ativa (RN-177). */
+let ativadaEm = 0
 
 /**
  * RN-177: a janela voltou a ser a ativa (Alt+Tab) e o teclado estava na interface. Ele vai para o jogo ao
@@ -37,6 +39,7 @@ let ultimoToque = 0
  * ativada por um clique aqui mesmo (esse clique decide sozinho).
  */
 function aoAtivarJanela() {
+  ativadaEm = Date.now()
   setTimeout(() => {
     if (loja.dialogos.length > 0 || Date.now() - ultimoToque < 400) return
     if (campoDeTexto(document.activeElement)) return
@@ -57,11 +60,9 @@ const NAO_TEXTO = new Set([
 function campoDeTexto(el: Element | null): boolean {
   if (!el || el === document.body) return false
   if (el instanceof HTMLInputElement) return !NAO_TEXTO.has(el.type)
-  return (
-    el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement ||
-    (el as HTMLElement).isContentEditable
-  )
+  // Uma lista de opções (<select>) não recebe texto: depois de usada, ela continua como o elemento ativo da
+  // página e prendia o teclado na interface em todo Alt+Tab.
+  return el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable
 }
 const grupo = $derived(grupoAtual())
 const dialogo = $derived(loja.dialogos.at(-1))
@@ -105,19 +106,32 @@ $effect(() => {
     ultimoToque = ultimo
     void chamar('app.focarInterface').catch(() => {})
   }
-  // O primeiro clique num botão também se perdia (era gasto para tirar o foco do jogo): ao passar o mouse
-  // por um controle da interface sem o teclado estar aqui, ele volta antes do clique.
+  // O primeiro clique num botão também se perdia (era gasto para tirar o foco do jogo): ao parar o mouse
+  // num controle da interface sem o teclado estar aqui, ele volta antes do clique. Só passar o mouse por cima
+  // (a caminho do jogo) não tira o teclado do jogo (RN-177).
   const controles =
     'button, input, select, textarea, a, [role="button"], [role="radio"], [role="menuitem"], [contenteditable]'
+  let parado: ReturnType<typeof setTimeout> | undefined
   const aoPassar = (e: PointerEvent) => {
+    clearTimeout(parado)
     if (document.hasFocus() || Date.now() - ultimo < 300) return
-    if ((e.target as Element | null)?.closest?.(controles)) devolver()
+    // Logo depois do Alt+Tab o teclado acabou de ir para o jogo.
+    if (Date.now() - ativadaEm < 2000) return
+    const alvo = (e.target as Element | null)?.closest?.(controles)
+    if (!alvo) return
+    parado = setTimeout(() => {
+      if (!document.hasFocus() && alvo.matches(':hover')) devolver()
+    }, 250)
   }
+  const aoSair = () => clearTimeout(parado)
   window.addEventListener('pointerdown', devolver, true)
   window.addEventListener('pointerover', aoPassar, true)
+  window.addEventListener('pointerout', aoSair, true)
   return () => {
+    clearTimeout(parado)
     window.removeEventListener('pointerdown', devolver, true)
     window.removeEventListener('pointerover', aoPassar, true)
+    window.removeEventListener('pointerout', aoSair, true)
   }
 })
 

@@ -98,11 +98,28 @@ describe('lives: estado lido (RN-096)', () => {
     [OFFLINE, 'offline_confirmado'],
     [{ ...OFFLINE, tocando: true }, 'offline_confirmado'], // vídeo recomendado na tela offline
     [{ ...OFFLINE, aoVivo: true }, 'estado_desconhecido'], // sinais contraditórios
+    // A live acabou e a Twitch/Kick foi para a página do canal tocando um vídeo gravado, sem marca de offline.
+    [{ ...NADA, gravado: true }, 'offline_confirmado'],
+    [{ ...NADA, gravado: true, aoVivo: true }, 'estado_desconhecido'],
+    [{ ...NADA, gravado: true, tocando: true }, 'estado_desconhecido'],
     [NADA, 'estado_desconhecido'], // página ainda carregando ou seletor que mudou
     [LOGIN, 'pede_login'],
     [null, 'estado_desconhecido'],
   ] as const)('RN-096 %j é %s', (lido, esperado) => {
     expect(classificarLeitura(lido)).toBe(esperado)
+  })
+
+  it('RN-096 live que acabou e foi para a página do canal tocando um vídeo gravado é encerrada na primeira leitura', async () => {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    p.estadoLido = { ...NADA, gravado: true }
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('encerrada')
+    expect(m.avisos).toEqual(['encerrou:a'])
+    expect(p.fechada).toBe(true)
   })
 
   it('RN-096 erro ao ler uma live tocando não a dá como encerrada; repetido vai para o registro', async () => {

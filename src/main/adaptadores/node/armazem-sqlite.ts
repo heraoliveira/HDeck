@@ -75,6 +75,11 @@ export const MIGRACOES: Migracao[] = [
     sobe: `ALTER TABLE contas ADD COLUMN aceleracao INTEGER NOT NULL DEFAULT 0;`,
     desce: `ALTER TABLE contas DROP COLUMN aceleracao;`,
   },
+  {
+    // RN-102: lives continuam com o jogo desligado; desligada em todas as contas (pedido da dona).
+    sobe: `ALTER TABLE contas ADD COLUMN lives_sem_jogo INTEGER NOT NULL DEFAULT 0;`,
+    desce: `ALTER TABLE contas DROP COLUMN lives_sem_jogo;`,
+  },
 ]
 
 const n = (b: boolean) => (b ? 1 : 0)
@@ -213,6 +218,7 @@ export class ArmazemSqlite implements Armazem {
           criadaEm: r.criada_em,
           otimizarAuto: lerJson(r.otimizar_auto),
           aceleracaoHardware: r.aceleracao === 1,
+          livesSemJogo: r.lives_sem_jogo === 1,
         }),
       )
       .filter((r) => r.success)
@@ -253,11 +259,13 @@ export class ArmazemSqlite implements Armazem {
     this.db
       .prepare(
         `INSERT INTO contas (id, grupo_id, jogo_id, nome, cor, icone, ordem, url, zoom, som, politica_fora_tela,
-         notificacoes, notas, criada_em, otimizar_auto, aceleracao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         notificacoes, notas, criada_em, otimizar_auto, aceleracao, lives_sem_jogo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET grupo_id=excluded.grupo_id, jogo_id=excluded.jogo_id, nome=excluded.nome,
          cor=excluded.cor, icone=excluded.icone, ordem=excluded.ordem, url=excluded.url, zoom=excluded.zoom,
          som=excluded.som, politica_fora_tela=excluded.politica_fora_tela, notificacoes=excluded.notificacoes,
-         notas=excluded.notas, otimizar_auto=excluded.otimizar_auto, aceleracao=excluded.aceleracao`,
+         notas=excluded.notas, otimizar_auto=excluded.otimizar_auto, aceleracao=excluded.aceleracao,
+         lives_sem_jogo=excluded.lives_sem_jogo`,
       )
       .run(
         c.id,
@@ -276,6 +284,7 @@ export class ArmazemSqlite implements Armazem {
         c.criadaEm,
         JSON.stringify(c.otimizarAuto),
         n(c.aceleracaoHardware),
+        n(c.livesSemJogo),
       )
   }
   apagarConta(id: string): void {

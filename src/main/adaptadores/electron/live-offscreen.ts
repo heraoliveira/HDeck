@@ -25,6 +25,7 @@ const estadoSchema = z.object({
   offline: z.boolean(),
   pedeLogin: z.boolean(),
   tocando: z.boolean(),
+  gravado: z.boolean(),
 })
 
 const prefsPagina = (contaId: string) => ({
@@ -246,7 +247,8 @@ class PaginaLiveElectron implements PaginaLive {
 
   async lerEstado(): Promise<EstadoLidoLive> {
     const wc = this.janela.webContents
-    if (!wc || wc.isDestroyed()) return { aoVivo: false, offline: false, pedeLogin: false, tocando: false }
+    if (!wc || wc.isDestroyed())
+      return { aoVivo: false, offline: false, pedeLogin: false, tocando: false, gravado: false }
     const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptEstadoLive(this.sel) }])
     return estadoSchema.parse(r)
   }

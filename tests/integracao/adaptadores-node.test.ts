@@ -60,6 +60,7 @@ const conta = {
   criadaEm: 1,
   otimizarAuto: { modo: 'desligado' as const, aCadaMin: 60, limiteMb: 800 },
   aceleracaoHardware: false,
+  livesSemJogo: false,
 }
 
 describe('armazém SQLite', () => {
@@ -67,7 +68,7 @@ describe('armazém SQLite', () => {
     const arq = join(pasta(), 'hdeck.db')
     const a = new ArmazemSqlite(arq)
     expect(a.modoJournal()).toBe('wal')
-    expect(a.versao()).toBe(5)
+    expect(a.versao()).toBe(6)
     a.salvarJogo(jogoFalso)
     a.salvarGrupo(grupo)
     a.salvarConta(conta)
@@ -105,15 +106,17 @@ describe('armazém SQLite', () => {
     velho.fechar()
     const a = new ArmazemSqlite(arq)
     expect(a.listarContas()[0]?.aceleracaoHardware).toBe(false)
+    expect(a.listarContas()[0]?.livesSemJogo).toBe(false) // RN-102: desligada nas contas que já existiam
     // Sem registro: segue o grupo (como antes da regra).
     expect(a.listarLigadas()).toEqual({})
     a.marcarLigada('c1', false)
-    a.salvarConta({ ...a.listarContas()[0]!, aceleracaoHardware: true, nome: 'outro' })
+    a.salvarConta({ ...a.listarContas()[0]!, aceleracaoHardware: true, livesSemJogo: true, nome: 'outro' })
     a.fechar()
     const b = new ArmazemSqlite(arq)
     // Salvar a conta não apaga o "estava ligada".
     expect(b.listarLigadas()).toEqual({ c1: false })
     expect(b.listarContas()[0]?.aceleracaoHardware).toBe(true)
+    expect(b.listarContas()[0]?.livesSemJogo).toBe(true)
     b.marcarLigada('c1', true)
     expect(b.listarLigadas()).toEqual({ c1: true })
     b.fechar()

@@ -166,3 +166,39 @@ describe('pedidos de 2026-12-01 (Alt+Tab, aceleração, reabrir, ordem)', () => 
     expect(moverNaLista(['a', 'b'], 'x', 'a')).toEqual(['a', 'b'])
   })
 })
+
+describe('pedidos de 2026-12-03 (lives sem o jogo)', () => {
+  it('RN-102 lives continuam com o jogo desligado: desligada por padrão; ligada mantém e reabre as lives da conta', () => {
+    const m = montarMotor()
+    const [a, b] = ligarGrupo(m, 2)
+    m.motor.adicionarLive(a!.id, 'twitch', 'canala')
+    m.motor.adicionarLive(b!.id, 'kick', 'canalb')
+    expect(m.lives.abertas()).toHaveLength(2)
+    expect(m.motor.conta(a!.id)?.livesSemJogo).toBe(false)
+    // Padrão: desligar o jogo fecha as lives dele.
+    m.motor.desligarConta(b!.id)
+    expect(m.lives.abertas().map((p) => p.live.canal)).toEqual(['canala'])
+    // Ligada: desligar o jogo não fecha as lives.
+    m.motor.editarConta(a!.id, { livesSemJogo: true })
+    m.motor.desligarConta(a!.id)
+    expect(m.motor.idsLigadas()).toEqual([])
+    expect(m.lives.abertas().map((p) => p.live.canal)).toEqual(['canala'])
+    // Ligar a opção numa conta desligada abre as lives dela; desligar fecha.
+    m.motor.editarConta(b!.id, { livesSemJogo: true })
+    expect(
+      m.lives
+        .abertas()
+        .map((p) => p.live.canal)
+        .sort(),
+    ).toEqual(['canala', 'canalb'])
+    m.motor.editarConta(b!.id, { livesSemJogo: false })
+    expect(m.lives.abertas().map((p) => p.live.canal)).toEqual(['canala'])
+    // Ao abrir o HDeck, as lives da conta com a opção abrem mesmo com o jogo desligado.
+    reabrir(m)
+    expect(m.motor.idsLigadas()).toEqual([])
+    expect(m.lives.abertas().map((p) => p.live.canal)).toEqual(['canala'])
+    // "Lives nas contas" desligado continua fechando tudo (RN-082).
+    m.motor.alterarConfig('lives.ligadas', false)
+    expect(m.lives.abertas()).toHaveLength(0)
+  })
+})
