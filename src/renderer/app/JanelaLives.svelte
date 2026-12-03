@@ -2,6 +2,7 @@
 import { t, tDinamico } from '@shared/i18n/index.ts'
 import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import Icone from '../componentes/Icone.svelte'
+import Interruptor from '../componentes/Interruptor.svelte'
 import { chamar } from '../estado/api.ts'
 import { loja, mensagem } from '../estado/loja.svelte.ts'
 
@@ -137,6 +138,13 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
           {#each contas as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
         </select>
       </label>
+      {#if conta}
+        <!-- RN-102: as lives desta conta continuam abertas com o jogo desligado (desligada por padrão). -->
+        <div class="sem-jogo" title={t('lives.semJogoDica')}>
+          <span class="cresce pequeno">{t('lives.semJogo')}</span>
+          <Interruptor ligado={conta.livesSemJogo} rotulo={t('lives.semJogo')} aoMudar={(v) => chamar('contas.editar', { id: contaId, livesSemJogo: v })} />
+        </div>
+      {/if}
       <div class="topo-lista"><strong>{t('lj.lives')}</strong> <span class="muted">{daConta.length}</span></div>
       <div class="abas" role="tablist">
         {#each ['twitch', 'kick'] as const as p (p)}
@@ -308,6 +316,14 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
     background: var(--fundo-lateral);
     color: var(--lateral-texto);
     border-right: 1px solid var(--borda);
+  }
+  .sem-jogo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--raio-s);
+    background: var(--fundo-cartao);
   }
   .seletor {
     display: flex;

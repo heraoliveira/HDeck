@@ -184,6 +184,7 @@ export const canais = {
       jogoId: idSchema.optional(),
       otimizarAuto: otimizarAutoSchema.optional(),
       aceleracaoHardware: z.boolean().optional(),
+      livesSemJogo: z.boolean().optional(),
     })
     .strict(),
   'contas.apagar': z.object({ id: idSchema, apagarLogin: z.boolean() }).strict(),

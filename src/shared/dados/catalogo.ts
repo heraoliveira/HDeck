@@ -14,6 +14,10 @@ const seletoresPlataforma = z.object({
   aoVivo: z.string(),
   offline: z.string(),
   pedeLogin: z.string(),
+  /** RN-096: sinais de ao vivo aqui dentro (barra lateral, recomendados da tela offline) são de outros canais. */
+  ignorarDentro: z.string().optional(),
+  /** RN-096: texto de offline no player (a Kick não marca o selo com atributo). `texto` é uma expressão regular. */
+  offlineTexto: z.object({ area: z.string().min(1), texto: z.string().min(1) }).optional(),
   /**
    * RN-085/RN-093: onde o player guarda a qualidade preferida. As opções reais vêm da playlist
    * HLS mestre que o próprio player baixa; `modelo` monta o valor da variante escolhida

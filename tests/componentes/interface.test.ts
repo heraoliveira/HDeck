@@ -389,3 +389,100 @@ describe('configuração da conta', () => {
     })
   })
 })
+
+const Lives = (await import('../../src/renderer/dialogos/Lives.svelte')).default
+
+describe('lives da conta', () => {
+  it('RN-102 painel de lives: "Lives continuam com o jogo desligado" vem desligada e liga só nesta conta', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    const b = m.novaConta({ nome: 'Beta' })
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    const r = render(Lives, { contaId: a.id, aoFechar: () => {} })
+    const tela = within(r.container)
+    const sw = tela.getByRole('switch', { name: 'Lives continuam com o jogo desligado' })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    await fireEvent.click(sw)
+    expect(chamadas.at(-1)).toEqual({ canal: 'contas.editar', dados: { id: a.id, livesSemJogo: true } })
+    m.motor.editarConta(a.id, { livesSemJogo: true })
+    loja.snap = m.motor.snapshot()
+    await tick()
+    expect(
+      tela.getByRole('switch', { name: 'Lives continuam com o jogo desligado' }).getAttribute('aria-checked'),
+    ).toBe('true')
+    expect(loja.snap.contas.find((x) => x.id === b.id)?.livesSemJogo).toBe(false)
+    r.unmount()
+  })
+})
+
+const { scriptEstadoLive } = await import('../../src/main/adaptadores/electron/scripts-pagina.ts')
+const { seletoresDasLives } = await import('../../src/shared/dados/catalogo.ts')
+
+/** Monta uma página como a da Twitch/Kick (estrutura lida em 2026-12-03) e lê com o script do HDeck. */
+function lerPagina(
+  html: string,
+  plataforma: 'twitch' | 'kick',
+  videos: { tocando: boolean; duracao: number }[],
+) {
+  document.body.innerHTML = html
+  for (const v of videos) {
+    const el = document.createElement('video')
+    Object.defineProperty(el, 'paused', { value: !v.tocando })
+    Object.defineProperty(el, 'readyState', { value: 4 })
+    Object.defineProperty(el, 'duration', { value: v.duracao })
+    ;(document.querySelector('main') ?? document.body).append(el)
+  }
+  // O script é o mesmo que o HDeck roda no mundo isolado da live.
+  const r = new Function(`return ${scriptEstadoLive(seletoresDasLives()[plataforma])}`)()
+  document.body.innerHTML = ''
+  return r as { aoVivo: boolean; offline: boolean; pedeLogin: boolean; tocando: boolean; gravado: boolean }
+}
+
+describe('lives: leitura da página (RN-096)', () => {
+  it('RN-096 Twitch: ao vivo; encerrada na página do canal tocando um vídeo gravado; ao vivo de outro canal não conta', async () => {
+    const { classificarLeitura } = await import('../../src/main/nucleo/lives/lives.ts')
+    const vivo = lerPagina(
+      `<main><p class="tw-channel-status-text-indicator">AO VIVO</p><p data-a-target="animated-channel-viewers-count">2.808</p></main>`,
+      'twitch',
+      [{ tocando: true, duracao: Number.POSITIVE_INFINITY }],
+    )
+    expect(classificarLeitura(vivo)).toBe('ao_vivo')
+    // Live que acabou: a Twitch vai para a página do canal e toca o último vídeo (com duração).
+    const encerrada = lerPagina(
+      `<main><div class="channel-root__player channel-root__player--offline"></div>
+       <div data-a-target="home-offline-carousel"><p class="tw-channel-status-text-indicator">AO VIVO</p></div></main>
+       <nav><p class="tw-channel-status-text-indicator">AO VIVO</p></nav>`,
+      'twitch',
+      [{ tocando: true, duracao: 8609.9 }],
+    )
+    expect(encerrada).toMatchObject({ aoVivo: false, offline: true, gravado: true })
+    expect(classificarLeitura(encerrada)).toBe('offline_confirmado')
+    // Mesmo sem marca de offline ainda desenhada, o vídeo gravado tocando basta.
+    expect(classificarLeitura(lerPagina('<main></main>', 'twitch', [{ tocando: true, duracao: 3600 }]))).toBe(
+      'offline_confirmado',
+    )
+  })
+
+  it('RN-096 Kick: ao vivo com anúncio na página; encerrada pelo selo "Offline" do player', async () => {
+    const { classificarLeitura } = await import('../../src/main/nucleo/lives/lives.ts')
+    const vivo = lerPagina(
+      `<main><div class="group/frame"></div><span data-testid="livestream-title">t</span><span data-testid="viewer-count">10</span></main>`,
+      'kick',
+      [
+        { tocando: true, duracao: Number.POSITIVE_INFINITY },
+        { tocando: false, duracao: 2 },
+      ],
+    )
+    expect(classificarLeitura(vivo)).toBe('ao_vivo')
+    const encerrada = lerPagina(
+      `<main><div class="group/frame"><div class="z-player"><div>Offline</div></div></div>
+       <div data-testid="recently-streamed-categories"></div></main>
+       <aside data-testid="sidebar-recommended-channel-1"><span data-testid="viewer-count">5</span></aside>`,
+      'kick',
+      [{ tocando: false, duracao: 2 }],
+    )
+    expect(encerrada).toMatchObject({ aoVivo: false, offline: true, tocando: false })
+    expect(classificarLeitura(encerrada)).toBe('offline_confirmado')
+  })
+})

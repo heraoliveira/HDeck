@@ -253,6 +253,8 @@
   "consumo.abrirPainel": "Abrir o Painel",
   "lj.titulo": "Lives",
   "lj.conta": "Conta",
+  "lives.semJogo": "Lives continuam com o jogo desligado",
+  "lives.semJogoDica": "Ligada, as lives desta conta ficam abertas mesmo com o jogo desligado (bônus e pontos continuam).",
   "lj.lives": "Lives",
   "lj.conectar": "Conectar {p}",
   "lj.som": "Som",

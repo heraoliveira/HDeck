@@ -328,6 +328,7 @@ export class Motor {
     this.otimizacao.iniciar()
     this.ping.iniciar()
     this.controleLives.iniciar()
+    this.sincronizarLives() // RN-102: lives de contas desligadas com "continuam com o jogo desligado"
     this.reagendarVarredura()
     this.reagendarMetricas()
     this.timers.push(d.relogio.aCada(PADROES.conferirInternetSeg * 1000, () => this.conferirInternet()))
@@ -674,6 +675,7 @@ export class Motor {
     if (patch.url && patch.url !== c.url) this.d.armazem.salvarUltimaUrl(id, null)
     if (patch.som !== undefined) this.aplicarSom()
     if (patch.politicaForaTela) this.reaplicarExibicao()
+    if (patch.livesSemJogo !== undefined && patch.livesSemJogo !== c.livesSemJogo) this.sincronizarLives()
     this.emitirEstado()
     return true
   }
@@ -1697,8 +1699,14 @@ export class Motor {
     await this.controleLives.lerTodas()
   }
 
+  /**
+   * RN-082/RN-092/RN-102: as lives abrem para as contas ligadas e, com "Lives continuam com o jogo desligado",
+   * também para as contas desligadas.
+   */
   private sincronizarLives(): void {
-    this.controleLives.sincronizar(this.lives, new Set(this.rt.keys()))
+    const podem = new Set(this.rt.keys())
+    for (const c of this.contas) if (c.livesSemJogo) podem.add(c.id)
+    this.controleLives.sincronizar(this.lives, podem)
   }
 
   // ======================= cofre =======================

@@ -294,11 +294,16 @@ sealed class Motor
             {
                 var meu = ++focoSeq;
                 pg.Focar();
-                // RN-177: no Alt+Tab o Electron pode pegar o foco de volta logo depois de ativar a janela.
-                // Confere uma vez e insiste, a não ser que a interface (clique) ou outra conta tenha pedido o
+                // RN-177: no Alt+Tab o Windows ativa a janela do Electron e o Chromium devolve o foco para a
+                // própria janela durante a ativação (às vezes depois do nosso pedido). Confere algumas vezes no
+                // primeiro segundo e insiste, a não ser que a interface (clique) ou outra conta tenha pedido o
                 // teclado nesse meio tempo.
-                await Task.Delay(150);
-                if (meu == focoSeq && Win32.DonoDoTeclado(pg.Pai) == "interface") pg.Focar();
+                foreach (var espera in new[] { 120, 250, 400 })
+                {
+                    await Task.Delay(espera);
+                    if (meu != focoSeq) break;
+                    if (Win32.DonoDoTeclado(pg.Pai) == "interface") pg.Focar();
+                }
                 return null;
             }
         }

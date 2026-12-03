@@ -110,7 +110,17 @@ export interface PaginaLive {
   pid(): number | null
 }
 
-export type EstadoLidoLive = { aoVivo: boolean; offline: boolean; pedeLogin: boolean; tocando: boolean }
+/**
+ * O que a página da live mostra (RN-096). `tocando` = vídeo ao vivo tocando (duração sem fim); `gravado` = vídeo
+ * gravado tocando (o que a Twitch e a Kick tocam na página do canal depois que a live acaba).
+ */
+export type EstadoLidoLive = {
+  aoVivo: boolean
+  offline: boolean
+  pedeLogin: boolean
+  tocando: boolean
+  gravado?: boolean | undefined
+}
 
 export interface FabricaLives {
   criar(live: Live, eventos: EventosLive): PaginaLive

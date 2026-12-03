@@ -2,6 +2,10 @@
 
 ## Próxima versão
 
+- Nova opção no painel de lives de cada conta: **Lives continuam com o jogo desligado** (desligada em todas as contas). Ligada, as lives da conta ficam abertas, ganhando bônus e pontos, mesmo com o jogo desligado.
+- Live encerrada que ia para a página do streamer e parecia ativa agora é reconhecida na hora: na Twitch, o vídeo gravado que a página do canal toca não conta mais como live, e o "AO VIVO" de outros canais (barra lateral, recomendados) é ignorado; na Kick, os sinais de ao vivo e offline foram atualizados para a página atual (o selo "Offline" do player).
+- Alt+Tab: passar o mouse pela interface a caminho do jogo não tira mais o teclado do jogo; uma lista de opções usada antes não prende mais o teclado na interface; o motor insiste no foco do jogo durante o primeiro segundo depois de a janela voltar.
+
 - Lives na **menor qualidade que cada canal oferece** (nova opção "Menor disponível", padrão das instalações novas): o HDeck lê as qualidades que a própria transmissão mostra; num canal sem 160p usa 360p30 em vez de deixar o player escolher. A qualidade em uso aparece na janela de lives. Quem já usava o HDeck continua com a qualidade que tinha.
 - Qualidade escolhida à mão (160p, 360p, 480p, 720p) que o canal não tem vira a mais próxima abaixo, sem forçar uma que não existe.
 - Aceleração por hardware da conta também no botão direito da conta, com aviso quando só vale ao reiniciar.

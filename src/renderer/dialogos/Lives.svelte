@@ -32,6 +32,13 @@ async function ligar(id: string, ligada: boolean) {
 
 <Modal titulo={t('lives.titulo', { conta: conta?.nome ?? '' })} {aoFechar} largura={600}>
   <div class="lista">
+    {#if conta}
+      <!-- RN-102: as lives desta conta continuam abertas com o jogo desligado (desligada por padrão). -->
+      <div class="linha item">
+        <Interruptor ligado={conta.livesSemJogo} rotulo={t('lives.semJogo')} aoMudar={(v) => chamar('contas.editar', { id: contaId, livesSemJogo: v })} />
+        <span class="cresce"><strong>{t('lives.semJogo')}</strong><br /><span class="muted pequeno">{t('lives.semJogoDica')}</span></span>
+      </div>
+    {/if}
     {#each lives as l (l.id)}
       <div class="linha item">
         <Interruptor ligado={l.ligada} rotulo={l.canal} aoMudar={(v) => ligar(l.id, v)} />

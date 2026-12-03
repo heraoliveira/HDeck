@@ -113,6 +113,8 @@ export const contaSchema = z.object({
   otimizarAuto: otimizarAutoSchema,
   /** RN-020: a página desenha com a placa de vídeo (mais fluida). Desligada por padrão; vale ao reiniciar. */
   aceleracaoHardware: z.boolean().default(false),
+  /** RN-102: as lives desta conta continuam abertas com o jogo desligado. Desligada por padrão. */
+  livesSemJogo: z.boolean().default(false),
 })
 export type Conta = z.infer<typeof contaSchema>
 
