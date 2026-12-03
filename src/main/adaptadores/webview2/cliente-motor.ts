@@ -166,6 +166,14 @@ export class ClienteMotor {
     this.ouvintes.delete(conta)
   }
 
+  /**
+   * O navegador das contas morreu e o ambiente do WebView2 não serve mais: derruba o motor, que reabre
+   * (aoCair) e remonta as páginas com o login de cada perfil.
+   */
+  reiniciar(): void {
+    if (!this.saindo) this.proc?.kill()
+  }
+
   /** Fecha as páginas (o navegador grava cookies e armazenamento) e espera o motor sair. */
   async encerrar(): Promise<void> {
     const p = this.proc

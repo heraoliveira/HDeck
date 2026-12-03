@@ -28,6 +28,7 @@ export type NovaConta = {
   notas?: string | undefined
   som?: boolean | undefined
   notificacoesDaPagina?: boolean | undefined
+  aceleracaoHardware?: boolean | undefined
 }
 
 /** RN-012 e RN-014: toda conta pertence a um grupo e a um jogo e tem todos os campos. */
@@ -61,6 +62,7 @@ export function criarConta(
     notificacoesDaPagina: dados.notificacoesDaPagina ?? false,
     notas: dados.notas ?? '',
     criadaEm: ctx.agora,
+    aceleracaoHardware: dados.aceleracaoHardware ?? false,
   }
   const r = contaSchema.safeParse(candidata)
   if (!r.success) return falha('invalida')

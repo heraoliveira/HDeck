@@ -33,6 +33,10 @@ sealed class Pagina
 
     public string Id { get; }
 
+    /// <summary>Navegador da conta (com ou sem aceleração por hardware, RN-020).</summary>
+    public CoreWebView2Environment? Env { get; set; }
+    private CoreWebView2Environment E => Env ?? throw new InvalidOperationException("página sem navegador");
+
     /// <summary>Termina quando o controlador está montado (depois de criar ou renovar).</summary>
     public Task Pronta { get; set; } = Task.CompletedTask;
     public bool Mudo { get; set; }
@@ -60,10 +64,10 @@ sealed class Pagina
 
     public async Task Montar()
     {
-        var op = motor.Env.CreateCoreWebView2ControllerOptions();
+        var op = E.CreateCoreWebView2ControllerOptions();
         op.ProfileName = PerfilDa(Id);
         op.IsInPrivateModeEnabled = false;
-        var c = await motor.Env.CreateCoreWebView2ControllerAsync(pai, op);
+        var c = await E.CreateCoreWebView2ControllerAsync(pai, op);
         ctl = c;
         c.DefaultBackgroundColor = Color.FromArgb(255, 8, 17, 31);
         c.ShouldDetectMonitorScaleChanges = true;
@@ -587,7 +591,7 @@ sealed class Pagina
         try
         {
             var quadro = Wv.FrameId;
-            foreach (var info in await motor.Env.GetProcessExtendedInfosAsync())
+            foreach (var info in await E.GetProcessExtendedInfosAsync())
             {
                 if (info.ProcessInfo.Kind != CoreWebView2ProcessKind.Renderer) continue;
                 if (info.AssociatedFrameInfos.Any(f => f.FrameId == quadro))

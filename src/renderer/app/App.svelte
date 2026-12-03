@@ -28,6 +28,41 @@ import PainelDireito from './PainelDireito.svelte'
 
 let painel = $state(false)
 let pronto = $state(false)
+/** Último clique na interface. */
+let ultimoToque = 0
+
+/**
+ * RN-177: a janela voltou a ser a ativa (Alt+Tab) e o teclado estava na interface. Ele vai para o jogo ao
+ * vivo, a não ser que haja um campo de texto com o cursor, um diálogo aberto, ou que a janela tenha sido
+ * ativada por um clique aqui mesmo (esse clique decide sozinho).
+ */
+function aoAtivarJanela() {
+  setTimeout(() => {
+    if (loja.dialogos.length > 0 || Date.now() - ultimoToque < 400) return
+    if (campoDeTexto(document.activeElement)) return
+    void chamar('app.focarJogo').catch(() => {})
+  }, 80)
+}
+const NAO_TEXTO = new Set([
+  'button',
+  'checkbox',
+  'radio',
+  'range',
+  'submit',
+  'reset',
+  'color',
+  'file',
+  'image',
+])
+function campoDeTexto(el: Element | null): boolean {
+  if (!el || el === document.body) return false
+  if (el instanceof HTMLInputElement) return !NAO_TEXTO.has(el.type)
+  return (
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement ||
+    (el as HTMLElement).isContentEditable
+  )
+}
 const grupo = $derived(grupoAtual())
 const dialogo = $derived(loja.dialogos.at(-1))
 const semContas = $derived((loja.snap?.contas.length ?? 0) === 0)
@@ -45,6 +80,9 @@ $effect(() => {
         break
       case 'focar':
         if (x.contaId) loja.focoContaId = x.contaId
+        break
+      case 'janelaAtiva':
+        aoAtivarJanela()
         break
       case 'tocarSom': {
         const a = loja.snap?.config.avisos
@@ -64,6 +102,7 @@ $effect(() => {
   let ultimo = 0
   const devolver = () => {
     ultimo = Date.now()
+    ultimoToque = ultimo
     void chamar('app.focarInterface').catch(() => {})
   }
   // O primeiro clique num botão também se perdia (era gasto para tirar o foco do jogo): ao passar o mouse

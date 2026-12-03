@@ -190,9 +190,10 @@ sealed class JanelaPopup : Form
     public async Task<CoreWebView2> Montar(string urlInicial)
     {
         Show();
-        var op = motor.Env.CreateCoreWebView2ControllerOptions();
+        var env = motor.EnvDoPerfil(perfil);
+        var op = env.CreateCoreWebView2ControllerOptions();
         op.ProfileName = perfil;
-        ctl = await motor.Env.CreateCoreWebView2ControllerAsync(Handle, op);
+        ctl = await env.CreateCoreWebView2ControllerAsync(Handle, op);
         ctl.Bounds = ClientRectangle;
         var w = ctl.CoreWebView2;
         w.Settings.IsPasswordAutosaveEnabled = false;

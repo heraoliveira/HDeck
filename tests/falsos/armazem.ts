@@ -41,6 +41,9 @@ export class ArmazemMemoria implements Armazem {
   ultimaUrl = (id: string) => this.urls.get(id) ?? null
   salvarUltimaUrl = (id: string, url: string | null) =>
     void (url === null ? this.urls.delete(id) : this.urls.set(id, url))
+  readonly ligadas = new Map<string, boolean>()
+  listarLigadas = () => Object.fromEntries(this.ligadas)
+  marcarLigada = (id: string, ligada: boolean) => void this.ligadas.set(id, ligada)
   listarLives = () => [...this.lives.values()]
   salvarLive = (l: Live) => void this.lives.set(l.id, l)
   apagarLive = (id: string) => void this.lives.delete(id)

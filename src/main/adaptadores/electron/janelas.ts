@@ -28,6 +28,8 @@ export type OpcoesJanelas = {
   antesDeFechar: (janelaId: string) => Promise<void>
   aoFecharPrincipal: (e: { preventDefault: () => void }) => void
   aoFecharJanelaGrupo: (grupoId: string) => void
+  /** RN-177: a janela voltou a ser a ativa do Windows (Alt+Tab, barra de tarefas, clique). */
+  aoAtivar: (janelaId: string) => void
   iniciarEscondida: boolean
 }
 
@@ -82,6 +84,7 @@ export class GerenciadorJanelas {
       webPreferences: prefsInterface(this.o.preload),
     })
     this.lembrar(w, 'principal')
+    w.on('focus', () => this.o.aoAtivar('principal'))
     w.on('close', (e) => this.o.aoFecharPrincipal(e))
     w.once('ready-to-show', () => {
       if (!this.o.iniciarEscondida) w.show()
@@ -109,6 +112,7 @@ export class GerenciadorJanelas {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
     })
     this.lembrar(w, chave)
+    w.on('focus', () => this.o.aoAtivar(chave))
     const medir = () => {
       if (w.isDestroyed()) return
       const [largura, altura] = w.getContentSize() as [number, number]
@@ -152,6 +156,7 @@ export class GerenciadorJanelas {
     })
     this.segurarAoFechar(w, chave)
     this.lembrar(w, chave)
+    w.on('focus', () => this.o.aoAtivar(chave))
     w.on('closed', () => {
       this.grupos.delete(grupoId)
       this.o.aoFecharJanelaGrupo(grupoId)

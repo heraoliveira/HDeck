@@ -59,6 +59,7 @@ const conta = {
   notas: 'x',
   criadaEm: 1,
   otimizarAuto: { modo: 'desligado' as const, aCadaMin: 60, limiteMb: 800 },
+  aceleracaoHardware: false,
 }
 
 describe('armazém SQLite', () => {
@@ -66,7 +67,7 @@ describe('armazém SQLite', () => {
     const arq = join(pasta(), 'hdeck.db')
     const a = new ArmazemSqlite(arq)
     expect(a.modoJournal()).toBe('wal')
-    expect(a.versao()).toBe(3)
+    expect(a.versao()).toBe(5)
     a.salvarJogo(jogoFalso)
     a.salvarGrupo(grupo)
     a.salvarConta(conta)
@@ -86,6 +87,35 @@ describe('armazém SQLite', () => {
     expect(b.versao()).toBe(0)
     b.migrarPara(1)
     expect(b.listarContas()).toEqual([])
+    b.fechar()
+  })
+
+  it('RN-033 e RN-020 a conta lembra se estava ligada; aceleração desligada nas contas antigas', () => {
+    const arq = join(pasta(), 'hdeck.db')
+    // Banco de antes destas regras (versão 3) com uma conta: ao migrar, a aceleração vem desligada.
+    const velho = new ArmazemSqlite(arq)
+    velho.migrarPara(3)
+    velho.db
+      .prepare(
+        `INSERT INTO contas (id, grupo_id, jogo_id, nome, cor, icone, ordem, url, zoom, som, politica_fora_tela,
+         notificacoes, notas, criada_em) VALUES ('c1', 'g1', 'falso', 'n', '#123456', '', 0, 'https://jogo.exemplo/', 1, 1,
+         'padrao_do_jogo', 0, '', 1)`,
+      )
+      .run()
+    velho.fechar()
+    const a = new ArmazemSqlite(arq)
+    expect(a.listarContas()[0]?.aceleracaoHardware).toBe(false)
+    // Sem registro: segue o grupo (como antes da regra).
+    expect(a.listarLigadas()).toEqual({})
+    a.marcarLigada('c1', false)
+    a.salvarConta({ ...a.listarContas()[0]!, aceleracaoHardware: true, nome: 'outro' })
+    a.fechar()
+    const b = new ArmazemSqlite(arq)
+    // Salvar a conta não apaga o "estava ligada".
+    expect(b.listarLigadas()).toEqual({ c1: false })
+    expect(b.listarContas()[0]?.aceleracaoHardware).toBe(true)
+    b.marcarLigada('c1', true)
+    expect(b.listarLigadas()).toEqual({ c1: true })
     b.fechar()
   })
 
@@ -340,7 +370,7 @@ describe('backup', () => {
     const cfg = new ConfigArquivo(join(pasta(), 'c.json'))
     const arq = exportarBackup(
       { armazem: origem, config: cfg, cofre, agora: 1 },
-      { incluirCofre: false, pastaSessoes: sessoes },
+      { incluirCofre: false, pastasSessoes: [sessoes] },
     )
     if (typeof arq === 'string') throw new Error(arq)
     const destino = pasta()

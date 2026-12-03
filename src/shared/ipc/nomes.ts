@@ -71,6 +71,7 @@ export const NOMES_CANAIS = [
   'app.limparCacheTodas',
   'app.sair',
   'app.focarInterface',
+  'app.focarJogo',
   'app.silenciarTudo',
   'app.telaCheia',
 ] as const

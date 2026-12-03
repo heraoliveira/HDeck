@@ -159,6 +159,8 @@ export class Motor {
   private ativaId: string | null = null
   private grupoAtualId: string | null = null
   private silenciarTudo = false
+  /** RN-033: contas ligadas ou desligadas pela dona (espelho do armazém). */
+  private ligadas = new Map<string, boolean>()
   private dialogoAberto = false
   private painelAberto = false
   private aoVivoManual = new Set<string>()
@@ -308,7 +310,12 @@ export class Motor {
     for (const g of this.grupos) this.salvarGrupo({ ...g, ligado: ligar.has(g.id) })
     const primeiroLigado = this.grupos.find((g) => g.ligado)
     if (primeiroLigado) this.grupoAtualId = primeiroLigado.id
-    for (const g of this.grupos) if (g.ligado) this.enfileirarGrupo(g.id)
+    // RN-033: "os que estavam ligados" volta só com as contas que estavam ligadas (não o grupo todo).
+    this.ligadas = new Map(Object.entries(d.armazem.listarLigadas()))
+    const soAsLigadas = cfgAbrir.geral.restaurarAoAbrir === 'ligados'
+    for (const g of this.grupos)
+      if (g.ligado)
+        this.enfileirarGrupo(g.id, soAsLigadas ? (c) => this.ligadas.get(c.id) ?? true : undefined)
     this.otimizacao.iniciar()
     this.ping.iniciar()
     this.controleLives.iniciar()
@@ -532,8 +539,11 @@ export class Motor {
     this.emitirEstado()
   }
 
-  /** RN-030 / RN-034: ligar um grupo; sem confirmação, recusa se passar do limite do jogo. */
-  ligarGrupo(id: string, ligado: boolean, confirmado = false): ResultadoLigar {
+  /**
+   * RN-030 / RN-034: ligar um grupo; sem confirmação, recusa se passar do limite do jogo.
+   * @param comContas false só marca o grupo como ligado, sem abrir as contas (quem chamou abre as certas).
+   */
+  ligarGrupo(id: string, ligado: boolean, confirmado = false, comContas = true): ResultadoLigar {
     const g = this.grupos.find((x) => x.id === id)
     if (!g) return ok({ ligadas: 0 })
     if (!ligado) {
@@ -549,9 +559,9 @@ export class Motor {
       if (excessos.length > 0) return falha({ excessos })
     }
     this.salvarGrupo({ ...g, ligado: true })
-    this.enfileirarGrupo(id)
+    if (comContas) this.enfileirarGrupo(id)
     this.emitirEstado()
-    return ok({ ligadas: novas.length })
+    return ok({ ligadas: comContas ? novas.length : 0 })
   }
 
   /** RN-031: desliga os outros e liga este, aos poucos (RN-032). */
@@ -574,13 +584,21 @@ export class Motor {
     return this.ligarGrupo(id, true, true)
   }
 
-  private enfileirarGrupo(grupoId: string): void {
-    const contas = contasDoGrupo(this.contas, grupoId)
+  private enfileirarGrupo(grupoId: string, filtro?: (c: Conta) => boolean): void {
+    const contas = contasDoGrupo(this.contas, grupoId).filter((c) => !filtro || filtro(c))
     const lote = `grupo:${grupoId}:${this.d.relogio.agora()}`
     for (const c of contas) this.enfileirarLigar(c.id, lote)
   }
 
+  /** RN-033: guarda se a conta está ligada, para o app reabrir só com as que estavam. */
+  private lembrarLigada(id: string, ligada: boolean): void {
+    if (this.ligadas.get(id) === ligada || !this.conta(id)) return
+    this.ligadas.set(id, ligada)
+    this.d.armazem.marcarLigada(id, ligada)
+  }
+
   private enfileirarLigar(contaId: string, lote?: string): void {
+    this.lembrarLigada(contaId, true)
     if (this.rt.has(contaId)) return
     this.filaLigar.adicionar({
       chave: contaId,
@@ -729,6 +747,7 @@ export class Motor {
   ligarConta(id: string): void {
     const c = this.conta(id)
     if (!c || this.rt.has(id)) return
+    this.lembrarLigada(id, true)
     const jogo = this.jogos.find((j) => j.id === c.jogoId)
     let rtRef: Rt | null = null
     const contaId = id
@@ -805,6 +824,7 @@ export class Motor {
   }
 
   desligarConta(id: string): void {
+    this.lembrarLigada(id, false)
     this.filaLigar.remover((k) => k === id)
     if (!this.rt.has(id)) return
     this.fecharPagina(id)
@@ -1004,6 +1024,22 @@ export class Motor {
       }
     }
     return achado
+  }
+
+  /**
+   * RN-177: a janela voltou a ser a ativa do Windows (Alt+Tab, clique na barra de tarefas): a conta que
+   * deve receber o teclado. Na janela solta, a conta dela; nas outras, a conta ativa, se estiver ao vivo
+   * nessa janela. Conta em foto, fora da tela ou com diálogo aberto não pega o teclado.
+   */
+  contaParaTeclado(janela: string): string | null {
+    if (janela.startsWith('solta:')) {
+      const id = janela.slice('solta:'.length)
+      return this.rt.get(id)?.exibicao === 'viva' ? id : null
+    }
+    const id = this.ativaId
+    const rt = id ? this.rt.get(id) : undefined
+    if (!id || !rt || rt.exibicao !== 'viva' || rt.espaco?.janela !== janela) return null
+    return id
   }
 
   /** RN-044: com um diálogo aberto, as contas viram foto e continuam rodando. */

@@ -30,6 +30,7 @@ let cor = $state(ini.editar?.cor ?? CORES_CONTA[(loja.snap?.contas.length ?? 0) 
 let notas = $state(ini.editar?.notas ?? '')
 let som = $state(ini.editar?.som ?? true)
 let notificacoes = $state(ini.editar?.notificacoesDaPagina ?? false)
+let aceleracao = $state(ini.editar?.aceleracaoHardware ?? false)
 
 function trocarGrupo(id: string) {
   grupo = id
@@ -54,6 +55,7 @@ async function salvar() {
       notas,
       som,
       notificacoesDaPagina: notificacoes,
+      aceleracaoHardware: aceleracao,
     })
     if (grupo !== ini.editar.grupoId)
       await chamar('contas.mover', { id: ini.editar.id, grupoId: grupo, posicao: 1000 })
@@ -67,6 +69,7 @@ async function salvar() {
     notas,
     som,
     notificacoesDaPagina: notificacoes,
+    aceleracaoHardware: aceleracao,
     ...(nome.trim() ? { nome: nome.trim() } : {}),
   })
   if (r.ok) aoFechar()
@@ -99,6 +102,9 @@ async function salvar() {
     <label>{t('adicionar.notas')}<textarea class="campo" bind:value={notas} maxlength="2000"></textarea></label>
     <label class="linha"><input type="checkbox" bind:checked={som} />{t('adicionar.som')}</label>
     <label class="linha"><input type="checkbox" bind:checked={notificacoes} />{t('adicionar.notificacoes')}</label>
+    <!-- RN-020: por conta, desligada por padrão; vale quando o HDeck reabrir. -->
+    <label class="linha"><input type="checkbox" bind:checked={aceleracao} />{t('adicionar.aceleracao')}</label>
+    <span class="pequeno muted dica">{t('adicionar.aceleracaoDica')}</span>
     <div class="linha fim">
       <button type="button" class="botao" onclick={aoFechar}>{t('comum.cancelar')}</button>
       <button type="submit" class="botao primario">{ini.editar ? t('comum.salvar') : t('comum.adicionar')}</button>
@@ -122,6 +128,10 @@ async function salvar() {
   label.linha {
     flex-direction: row;
     color: var(--texto);
+  }
+  .dica {
+    margin-top: -6px;
+    padding-left: 22px;
   }
   .fim {
     justify-content: flex-end;

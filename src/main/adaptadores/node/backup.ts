@@ -35,8 +35,11 @@ const cofreSchema = z.object({ sal: z.string(), dados: z.string() })
 export type OpcoesExportar = {
   incluirCofre: boolean
   senhaBackup?: string | undefined
-  /** Pasta dos perfis do WebView2 (EBWebView); com ela, as sessões entram no backup (RN-161). */
-  pastaSessoes?: string | undefined
+  /**
+   * Pastas dos perfis do WebView2 (EBWebView do navegador sem e com aceleração, RN-020); com elas, as
+   * sessões entram no backup (RN-161). O perfil de cada conta está numa delas.
+   */
+  pastasSessoes?: readonly string[] | undefined
 }
 
 export type ErroBackup = 'senha' | 'trancado' | 'formato' | 'sem_protecao'
@@ -86,9 +89,12 @@ export function exportarBackup(
     if (typeof pacote === 'string') return pacote
     entradas.push({ nome: 'cofre.json', dados: Buffer.from(JSON.stringify(pacote)) })
   }
-  if (op.pastaSessoes) {
+  if (op.pastasSessoes) {
     for (const c of a.listarContas()) {
-      const pasta = join(op.pastaSessoes, `WV2Profile_conta-${c.id}`)
+      const pasta = op.pastasSessoes
+        .map((p) => join(p, `WV2Profile_conta-${c.id}`))
+        .find((p) => existsSync(p))
+      if (!pasta) continue
       for (const arq of arquivosDe(pasta)) {
         try {
           entradas.push({

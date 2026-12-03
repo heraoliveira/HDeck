@@ -65,6 +65,16 @@ export const MIGRACOES: Migracao[] = [
     sobe: `ALTER TABLE contas ADD COLUMN otimizar_auto TEXT NOT NULL DEFAULT '{}';`,
     desce: `ALTER TABLE contas DROP COLUMN otimizar_auto;`,
   },
+  {
+    // RN-033: a conta estava ligada ao fechar? (NULL = sem registro: segue o grupo, como antes.)
+    sobe: `ALTER TABLE contas ADD COLUMN ligada INTEGER;`,
+    desce: `ALTER TABLE contas DROP COLUMN ligada;`,
+  },
+  {
+    // RN-020: aceleração por hardware por conta; as contas que já existem ficam desligadas (pedido da dona).
+    sobe: `ALTER TABLE contas ADD COLUMN aceleracao INTEGER NOT NULL DEFAULT 0;`,
+    desce: `ALTER TABLE contas DROP COLUMN aceleracao;`,
+  },
 ]
 
 const n = (b: boolean) => (b ? 1 : 0)
@@ -202,6 +212,7 @@ export class ArmazemSqlite implements Armazem {
           notas: r.notas,
           criadaEm: r.criada_em,
           otimizarAuto: lerJson(r.otimizar_auto),
+          aceleracaoHardware: r.aceleracao === 1,
         }),
       )
       .filter((r) => r.success)
@@ -224,15 +235,29 @@ export class ArmazemSqlite implements Armazem {
         .run(contaId, url, Date.now())
   }
 
+  listarLigadas(): Record<string, boolean> {
+    const out: Record<string, boolean> = {}
+    const linhas = this.db.prepare('SELECT id, ligada FROM contas WHERE ligada IS NOT NULL').all() as {
+      id: string
+      ligada: number
+    }[]
+    for (const r of linhas) out[r.id] = r.ligada === 1
+    return out
+  }
+
+  marcarLigada(contaId: string, ligada: boolean): void {
+    this.db.prepare('UPDATE contas SET ligada = ? WHERE id = ?').run(n(ligada), contaId)
+  }
+
   salvarConta(c: Conta): void {
     this.db
       .prepare(
         `INSERT INTO contas (id, grupo_id, jogo_id, nome, cor, icone, ordem, url, zoom, som, politica_fora_tela,
-         notificacoes, notas, criada_em, otimizar_auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         notificacoes, notas, criada_em, otimizar_auto, aceleracao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET grupo_id=excluded.grupo_id, jogo_id=excluded.jogo_id, nome=excluded.nome,
          cor=excluded.cor, icone=excluded.icone, ordem=excluded.ordem, url=excluded.url, zoom=excluded.zoom,
          som=excluded.som, politica_fora_tela=excluded.politica_fora_tela, notificacoes=excluded.notificacoes,
-         notas=excluded.notas, otimizar_auto=excluded.otimizar_auto`,
+         notas=excluded.notas, otimizar_auto=excluded.otimizar_auto, aceleracao=excluded.aceleracao`,
       )
       .run(
         c.id,
@@ -250,6 +275,7 @@ export class ArmazemSqlite implements Armazem {
         c.notas,
         c.criadaEm,
         JSON.stringify(c.otimizarAuto),
+        n(c.aceleracaoHardware),
       )
   }
   apagarConta(id: string): void {
