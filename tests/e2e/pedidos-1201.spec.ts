@@ -51,6 +51,33 @@ test('RN-177 Alt+Tab de volta: o teclado vai para o jogo ativo, menos com um cam
   }
 })
 
+test('RN-178 trocar de conta pela barra lateral deixa o jogo da conta nova pronto para as teclas', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c1, c2] = await criarContas(a, 2)
+    await esperarEstado(a, c1!, ['ativa'])
+    // Clique na conta 2 da barra lateral: o clique leva o teclado para a interface e a troca o leva ao jogo.
+    await a.janela.evaluate(async (id) => {
+      const h = (window as H).hdeck
+      await h.app.focarInterface()
+      await h.contas.ativar({ id })
+    }, c2!)
+    await expect.poll(async () => (await snap(a)).ativaId).toBe(c2)
+    await expect.poll(() => teclado(a)).toBe('conta')
+    // Um clique na interface logo depois da troca (ex.: num campo de texto) fica com o teclado.
+    await a.janela.evaluate(async (id) => {
+      const h = (window as H).hdeck
+      await h.contas.ativar({ id })
+      await h.app.focarInterface()
+    }, c1!)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(await teclado(a)).toBe('interface')
+  } finally {
+    await a.fechar()
+  }
+})
+
 test('RN-036 arrastar uma conta na barra lateral muda a ordem do grupo', async () => {
   const a = await abrirApp()
   try {

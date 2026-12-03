@@ -329,11 +329,26 @@ async function iniciar(): Promise<void> {
   /** RN-177: o teclado vai para a conta ao vivo da janela (sem precisar clicar no jogo). */
   function focarJogoDaJanela(janelaId: string): void {
     const id = motor?.contaParaTeclado(janelaId)
-    if (id)
-      void fabrica
-        .pagina(id)
-        ?.focarTeclado()
-        .catch(() => {})
+    if (!id) return
+    tecladoNoJogo = true
+    void fabrica
+      .pagina(id)
+      ?.focarTeclado()
+      .catch(() => {})
+  }
+  /** Avança a cada clique na interface: uma troca de conta antiga não puxa mais o teclado (RN-178). */
+  let trocaSeq = 0
+  /**
+   * RN-178: trocar de conta ou de grupo pela interface (barra lateral, miniaturas, moldura) deixa o jogo da
+   * conta ativa pronto para as teclas. Espera a conta aparecer ao vivo no espaço dela; um clique na interface
+   * logo depois (ex.: num campo de texto) cancela.
+   */
+  function focarJogoDepoisDeTrocar(janelaId: string): void {
+    const meu = ++trocaSeq
+    for (const ms of [150, 500])
+      setTimeout(() => {
+        if (meu === trocaSeq) focarJogoDaJanela(janelaId)
+      }, ms)
   }
 
   // ---------- Regra: todo login abre no motor do Edge (RN-154) ----------
@@ -677,11 +692,15 @@ async function iniciar(): Promise<void> {
       const r = m.ligarGrupo(e.id, e.ligado, e.confirmado)
       return r.ok ? { ok: true } : { ok: false, excessos: r.erro.excessos }
     },
-    'grupos.trocar': (e) => {
+    'grupos.trocar': (e, ctx) => {
       const r = m.trocarGrupo(e.id, e.confirmado)
+      if (r.ok) focarJogoDepoisDeTrocar(ctx.janela) // RN-178
       return r.ok ? { ok: true } : { ok: false, excessos: r.erro.excessos }
     },
-    'grupos.selecionar': (e) => m.selecionarGrupo(e.id),
+    'grupos.selecionar': (e, ctx) => {
+      m.selecionarGrupo(e.id)
+      focarJogoDepoisDeTrocar(ctx.janela) // RN-178
+    },
     'grupos.layout': (e) => m.definirLayout(e.id, e.visao, e.layout as Partial<Grupo['layout']> | undefined),
     'grupos.reordenar': (e) => m.reordenarGrupos(e.ids),
     'grupos.politica': (e) => m.definirPolitica(e.grupoId, e.jogoId, e.politica),
@@ -699,7 +718,10 @@ async function iniciar(): Promise<void> {
     },
     'contas.apagar': (e) => m.apagarConta(e.id, e.apagarLogin),
     'contas.mover': (e) => m.moverConta(e.id, e.grupoId, e.posicao),
-    'contas.ativar': (e) => m.ativar(e.id),
+    'contas.ativar': (e, ctx) => {
+      m.ativar(e.id)
+      focarJogoDepoisDeTrocar(ctx.janela) // RN-178
+    },
     'contas.duplicar': (e) => m.duplicar(e.id),
     'contas.soltar': (e) => m.soltar(e.id),
     'contas.inicio': (e) => m.irParaInicio(e.id),
@@ -939,6 +961,7 @@ async function iniciar(): Promise<void> {
       const w = janelas.obter(ctx.janela) as BrowserWindow | null
       if (!w || w.isDestroyed()) return
       tecladoNoJogo = false
+      trocaSeq++
       fabrica.devolverTeclado(w)
       w.webContents.focus()
     },
