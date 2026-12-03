@@ -2,6 +2,10 @@
 
 ## Próxima versão
 
+- Lives: a qualidade ao lado do nome é a real do vídeo (ex.: mostra 360p se o player subiu sozinho) e, se ficar fora da escolhida por uns 2 min, o HDeck aplica a menor de novo (no máximo a cada 10 min).
+- Lives da Twitch: o bônus do chat ("Clique para resgatar um bônus!") é resgatado sozinho, conferindo a cada 5 min em todas as lives abertas e tocando.
+- Lives da Twitch: o canal offline que mostra a vitrine de outros canais ao vivo ("AO VIVO") na página inicial não fica mais como "Tocando"; a live é dada como encerrada.
+- Trocar de conta ou de grupo pela barra lateral (também recolhida, nas miniaturas) já deixa o jogo da conta escolhida pronto para as teclas, sem precisar clicar nele.
 - Nova opção no painel de lives de cada conta: **Lives continuam com o jogo desligado** (desligada em todas as contas). Ligada, as lives da conta ficam abertas, ganhando bônus e pontos, mesmo com o jogo desligado.
 - Live encerrada que ia para a página do streamer e parecia ativa agora é reconhecida na hora: na Twitch, o vídeo gravado que a página do canal toca não conta mais como live, e o "AO VIVO" de outros canais (barra lateral, recomendados) é ignorado; na Kick, os sinais de ao vivo e offline foram atualizados para a página atual (o selo "Offline" do player).
 - Alt+Tab: passar o mouse pela interface a caminho do jogo não tira mais o teclado do jogo; uma lista de opções usada antes não prende mais o teclado na interface; o motor insiste no foco do jogo durante o primeiro segundo depois de a janela voltar.

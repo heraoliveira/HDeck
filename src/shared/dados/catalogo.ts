@@ -14,6 +14,8 @@ const seletoresPlataforma = z.object({
   aoVivo: z.string(),
   offline: z.string(),
   pedeLogin: z.string(),
+  /** RN-090: botão de resgatar o bônus do chat. Só a Twitch tem; a Kick não tem esse botão. */
+  bonus: z.string().optional(),
   /** RN-096: sinais de ao vivo aqui dentro (barra lateral, recomendados da tela offline) são de outros canais. */
   ignorarDentro: z.string().optional(),
   /** RN-096: texto de offline no player (a Kick não marca o selo com atributo). `texto` é uma expressão regular. */

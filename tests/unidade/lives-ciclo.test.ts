@@ -97,7 +97,9 @@ describe('lives: estado lido (RN-096)', () => {
     [{ ...NADA, tocando: true }, 'ao_vivo'],
     [OFFLINE, 'offline_confirmado'],
     [{ ...OFFLINE, tocando: true }, 'offline_confirmado'], // vídeo recomendado na tela offline
-    [{ ...OFFLINE, aoVivo: true }, 'estado_desconhecido'], // sinais contraditórios
+    // Página do canal offline com vitrine de outros canais ao vivo: sem vídeo ao vivo tocando, é offline.
+    [{ ...OFFLINE, aoVivo: true }, 'offline_confirmado'],
+    [{ ...OFFLINE, aoVivo: true, tocando: true }, 'estado_desconhecido'], // sinais contraditórios
     // A live acabou e a Twitch/Kick foi para a página do canal tocando um vídeo gravado, sem marca de offline.
     [{ ...NADA, gravado: true }, 'offline_confirmado'],
     [{ ...NADA, gravado: true, aoVivo: true }, 'estado_desconhecido'],

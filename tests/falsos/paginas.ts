@@ -163,6 +163,16 @@ export class PaginaLiveFalsa implements PaginaLive {
   fechar(): void {
     this.fechada = true
   }
+  bonusDisponivel = false
+  bonusProcurado = 0
+  bonusResgatados = 0
+  async resgatarBonus(): Promise<boolean> {
+    this.bonusProcurado++
+    if (!this.bonusDisponivel) return false
+    this.bonusDisponivel = false
+    this.bonusResgatados++
+    return true
+  }
   async lerEstado(): Promise<EstadoLidoLive> {
     this.leituras++
     if (this.segurar) await new Promise<void>((r) => this.presas.push(r))

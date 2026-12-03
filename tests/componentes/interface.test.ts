@@ -417,6 +417,7 @@ describe('lives da conta', () => {
 })
 
 const { scriptEstadoLive } = await import('../../src/main/adaptadores/electron/scripts-pagina.ts')
+const { scriptResgatarBonus } = await import('../../src/main/adaptadores/electron/scripts-bonus-live.ts')
 const { seletoresDasLives } = await import('../../src/shared/dados/catalogo.ts')
 
 /** Monta uma página como a da Twitch/Kick (estrutura lida em 2026-12-03) e lê com o script do HDeck. */
@@ -458,6 +459,19 @@ describe('lives: leitura da página (RN-096)', () => {
     )
     expect(encerrada).toMatchObject({ aoVivo: false, offline: true, gravado: true })
     expect(classificarLeitura(encerrada)).toBe('offline_confirmado')
+    // Canal offline cuja página inicial mostra a vitrine de outros canais ao vivo ("AO VIVO") e toca um trailer curto.
+    const vitrine = lerPagina(
+      `<main><div class="channel-root__player channel-root__player--offline"></div>
+       <div data-a-target="home-shelf-title-users"><div class="tw-tower"><a class="tw-halo">
+         <div class="live-indicator-container"><p class="tw-channel-status-text-indicator">AO VIVO</p></div></a></div></div>
+       <div class="tw-tower"><p class="tw-channel-status-text-indicator">AO VIVO</p></div></main>`,
+      'twitch',
+      [{ tocando: true, duracao: 58.988 }],
+    )
+    expect(vitrine).toMatchObject({ aoVivo: false, offline: true })
+    expect(classificarLeitura(vitrine)).toBe('offline_confirmado')
+    // Mesmo que um selo de ao vivo escape do filtro, marca de offline sem vídeo ao vivo tocando é offline.
+    expect(classificarLeitura({ ...vitrine, aoVivo: true })).toBe('offline_confirmado')
     // Mesmo sem marca de offline ainda desenhada, o vídeo gravado tocando basta.
     expect(classificarLeitura(lerPagina('<main></main>', 'twitch', [{ tocando: true, duracao: 3600 }]))).toBe(
       'offline_confirmado',
@@ -484,5 +498,45 @@ describe('lives: leitura da página (RN-096)', () => {
     )
     expect(encerrada).toMatchObject({ aoVivo: false, offline: true, tocando: false })
     expect(classificarLeitura(encerrada)).toBe('offline_confirmado')
+  })
+})
+
+describe('lives: bônus da Twitch (RN-090)', () => {
+  const clicar = (html: string) => {
+    document.body.innerHTML = html
+    const cliques: string[] = []
+    for (const b of document.querySelectorAll('button')) {
+      b.addEventListener('click', () => cliques.push(b.id))
+      // O jsdom não desenha: o botão "visível" ganha tamanho.
+      if (!b.hasAttribute('data-oculto'))
+        b.getBoundingClientRect = () => ({ width: 30, height: 30 }) as DOMRect
+    }
+    const seletor = seletoresDasLives().twitch.bonus ?? ''
+    const r = new Function(`return ${scriptResgatarBonus(seletor)}`)()
+    document.body.innerHTML = ''
+    return { r, cliques }
+  }
+
+  it('RN-090 clica no botão de resgatar bônus do chat (pelo ícone ou pelo nome) e em nada mais', () => {
+    expect(
+      clicar(`<div class="community-points-summary"><button id="pontos">pts</button>
+        <button id="bonus" aria-label="Resgatar Bônus"><div class="claimable-bonus__icon"></div></button></div>`),
+    ).toEqual({ r: true, cliques: ['bonus'] })
+    expect(clicar(`<button id="b" aria-label="Claim Bonus"></button>`)).toEqual({ r: true, cliques: ['b'] })
+    // Sem botão, desabilitado ou não desenhado: não clica.
+    expect(clicar(`<div class="community-points-summary"><button id="p">pts</button></div>`)).toEqual({
+      r: false,
+      cliques: [],
+    })
+    expect(
+      clicar(
+        `<button id="d" disabled aria-label="Claim Bonus"><div class="claimable-bonus__icon"></div></button>`,
+      ),
+    ).toEqual({ r: false, cliques: [] })
+    expect(clicar(`<button id="o" data-oculto aria-label="Claim Bonus"></button>`)).toEqual({
+      r: false,
+      cliques: [],
+    })
+    expect(seletoresDasLives().kick.bonus).toBeUndefined()
   })
 })

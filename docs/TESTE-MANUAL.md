@@ -53,6 +53,7 @@ Execução de 2026-11-26 (assistente, no PC da dona, sem contas reais): os itens
 | 44 | Live encerrada na Twitch e na Kick (RN-096) | Uma live ligada encerra de verdade: em até 30 s ela fica "encerrada" (com aviso), mesmo que a página vá para o canal tocando um vídeo anterior. Uma live ao vivo continua "tocando" com anúncio passando | ⏳ dona |
 | 45 | Lives continuam com o jogo desligado (RN-102) | Na janela de lives, ligar a opção numa conta e desligar o jogo dela: as lives continuam abertas (RAM das lives na conta). Desligar a opção: as lives fecham. Reabrir o HDeck com a conta desligada: as lives abrem | ⏳ dona |
 | 46 | Alt+Tab com a tecla do jogo (RN-177) | Clicar no jogo, Alt+Tab para outro programa e de volta, apertar "B" sem clicar: o jogo responde. Repetir depois de clicar num botão e numa lista da interface, e passando o mouse pela barra lateral até o jogo | ⏳ dona |
+| 47 | Trocar de conta pela barra lateral (RN-178) | Com a barra recolhida, clicar na miniatura de outra conta e apertar "B" sem clicar no jogo: o jogo da conta nova responde. Repetir trocando de grupo | ⏳ dona |
 
 ## Observações
 - A contagem real do tempo assistido (itens 8 e 41) é o maior risco: se não contar com a página offscreen, trocar para o plano B do ADR 0004. O servidor falso só prova que o player continua tocando, não que a Twitch/Kick conta.

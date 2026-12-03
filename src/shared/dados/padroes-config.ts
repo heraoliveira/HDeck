@@ -34,8 +34,9 @@ export const PADROES = {
   maxTextosEncontrados: 50,
   maxTamanhoTexto: 200,
   /** Página offscreen das lives (Seção 8.2). */
-  liveLargura: 480,
-  liveAltura: 270,
+  /** RN-090: grande o bastante para a Twitch mostrar o chat (onde fica o botão de bônus). */
+  liveLargura: 1280,
+  liveAltura: 720,
   fotoQualidadeJpeg: 70,
 } as const
 
