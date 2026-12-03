@@ -13,6 +13,7 @@ import type {
   PlataformaLive,
   TextoVigiado,
 } from '@shared/tipos/dominio.ts'
+import type { QualidadeLive } from './lives/qualidade.ts'
 
 export type Cancelar = () => void
 
@@ -94,9 +95,12 @@ export type EventosLive = {
   carregou(url: string): void
   navegou(url: string): void
   morreu(): void
+  /** RN-093/RN-094: o que aconteceu com a qualidade deste carregamento. */
+  qualidade?(q: QualidadeLive): void
 }
 
 export interface PaginaLive {
+  /** `qualidade`: modo das Configurações ('minima', '160p'… ou 'auto'), sempre o vigente. */
   carregar(url: string, qualidade: string): void
   fechar(): void
   lerEstado(): Promise<EstadoLidoLive>

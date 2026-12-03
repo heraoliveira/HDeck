@@ -358,11 +358,14 @@ export const LINHAS: readonly LinhaConfig[] = [
     caminho: 'lives.qualidade',
     titulo: 'cfg.livesQualidade.t',
     descricao: 'cfg.livesQualidade.d',
-    palavras: ['live', 'qualidade', 'resolução', '160p'],
+    palavras: ['live', 'qualidade', 'resolução', '160p', 'menor', 'internet', 'banda'],
     controle: {
       tipo: 'select',
       opcoes: OPCOES.qualidade.map((v) =>
-        op(v, v === '160p' ? t('cfg.livesQualidade.160p') : v === 'auto' ? t('cfg.livesQualidade.auto') : v),
+        op(
+          v,
+          v === 'minima' ? t('cfg.livesQualidade.minima') : v === 'auto' ? t('cfg.livesQualidade.auto') : v,
+        ),
       ),
     },
     dependeDe: 'lives.ligadas',

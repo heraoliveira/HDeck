@@ -1,10 +1,8 @@
 /**
- * Testes de segurança (Seção 15.1): travas das páginas, permissões, navegação, IPC, rede e fuses.
+ * Testes de segurança (Seção 15.1): travas das páginas, permissões, navegação, IPC e rede. O executável empacotado está em empacotado.spec.ts.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import { expect, test } from '@playwright/test'
 import { abrirApp, criarContas, garantirJogoFalso, naConta } from '../e2e/ajuda.ts'
 
@@ -185,49 +183,5 @@ test('RN-172 só uma cópia do app abre; a segunda traz a janela', async () => {
     expect(await a.app.evaluate(() => (globalThis as H).hdeckTeste.janelas.principal.isVisible())).toBe(true)
   } finally {
     await a.fechar()
-  }
-})
-
-test('fuses do executável empacotado com os valores da Seção 11', async () => {
-  const exe = join(process.cwd(), 'dist/win-unpacked/HDeck.exe')
-  test.skip(!existsSync(exe), 'rode `pnpm dist` antes para gerar o executável')
-  const f = await getCurrentFuseWire(exe)
-  expect(f[FuseV1Options.RunAsNode]).toBe(48) // '0' = desligado
-  expect(f[FuseV1Options.EnableNodeOptionsEnvironmentVariable]).toBe(48)
-  expect(f[FuseV1Options.EnableNodeCliInspectArguments]).toBe(48)
-  expect(f[FuseV1Options.EnableCookieEncryption]).toBe(49) // '1' = ligado
-  expect(f[FuseV1Options.EnableEmbeddedAsarIntegrityValidation]).toBe(49)
-  expect(f[FuseV1Options.OnlyLoadAppFromAsar]).toBe(49)
-  expect(f[FuseV1Options.GrantFileProtocolExtraPrivileges]).toBe(48)
-})
-
-test('RN-172 o executável empacotado abre a interface com o app de dentro do asar', async () => {
-  const exe = join(process.cwd(), 'dist/win-unpacked/HDeck.exe')
-  test.skip(!existsSync(exe), 'rode pnpm dist antes para gerar o executável')
-  const { spawn } = await import('node:child_process')
-  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const pasta = mkdtempSync(join(tmpdir(), 'hdeck-exe-'))
-  // Com as fuses, o Playwright não consegue se ligar ao executável (sem --inspect): confere pelo log.
-  const p = spawn(exe, [], { env: { ...process.env, HDECK_DADOS: pasta } })
-  try {
-    const log = () => {
-      try {
-        return readFileSync(join(pasta, 'logs', 'main.log'), 'utf8')
-      } catch {
-        return ''
-      }
-    }
-    await expect.poll(log, { timeout: 30_000 }).toContain('interface carregada')
-    // RunAsNode desligado: o executável não vira um Node com ELECTRON_RUN_AS_NODE.
-    const r = spawnSync(exe, ['-e', 'console.log(1+1)'], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      timeout: 5000,
-    })
-    expect(String(r.stdout ?? '').trim()).not.toBe('2')
-  } finally {
-    p.kill()
-    await new Promise((r) => setTimeout(r, 1500))
-    rmSync(pasta, { recursive: true, force: true, maxRetries: 5 })
   }
 })

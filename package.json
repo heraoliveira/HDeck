@@ -17,10 +17,12 @@
     "build": "pnpm motor && electron-vite build",
     "motor": "dotnet publish motor-paginas/MotorPaginas.csproj -c Release -o motor-paginas/publicado --nologo -v q",
     "dist": "pnpm build && node tools/dist.ts",
+    "publicar": "pnpm build && node tools/dist.ts --publicar",
     "test": "vitest run --project unidade --project integracao --project componentes",
     "cobertura": "vitest run --project unidade --project integracao --project componentes --coverage",
     "e2e": "pnpm build && playwright test --config tests/playwright.config.ts --project e2e",
     "seguranca": "pnpm build && playwright test --config tests/playwright.config.ts --project seguranca",
+    "empacotado": "playwright test --config tests/playwright.config.ts --project seguranca tests/seguranca/empacotado.spec.ts",
     "provas": "pnpm build && playwright test --config tests/playwright.config.ts --project provas",
     "regras": "node tools/regras/conferir.ts",
     "bancada": "pnpm build && node tools/bancada/bancada.ts",
@@ -29,7 +31,7 @@
     "formatar": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "knip": "knip",
-    "verificar": "pnpm lint && pnpm typecheck && pnpm regras && pnpm cobertura && pnpm seguranca && pnpm e2e"
+    "verificar": "pnpm lint && pnpm typecheck && pnpm regras && pnpm knip && pnpm cobertura && pnpm seguranca && pnpm e2e"
   },
   "dependencies": {
     "electron-log": "5.4.4",

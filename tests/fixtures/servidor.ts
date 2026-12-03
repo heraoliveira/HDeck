@@ -12,6 +12,7 @@ import { type WebSocket, WebSocketServer } from 'ws'
 const aqui = dirname(fileURLToPath(import.meta.url))
 const paginaJogo = readFileSync(join(aqui, 'jogo-falso', 'jogo.html'), 'utf8')
 const paginaLive = readFileSync(join(aqui, 'live-falsa', 'live.html'), 'utf8')
+const workerLive = readFileSync(join(aqui, 'live-falsa', 'worker.js'), 'utf8')
 
 export type EstadoServidor = {
   /** Envia um quadro a cada N ms no WebSocket principal (0 = parado). */
@@ -20,12 +21,46 @@ export type EstadoServidor = {
   texto: string
   submits: number
   logins: Record<string, string>
-  lives: Record<string, { aoVivo: boolean; raidPara: string | null; assistidoSeg: number }>
+  lives: Record<string, LiveFalsa>
   pings: number
   discord: unknown[]
   telegram: unknown[]
   discord429: number
   status500: boolean
+}
+
+/**
+ * Live falsa. `variantes` são as qualidades que o canal oferece na playlist HLS mestre (RN-093), no
+ * formato da Twitch ("360p30"); a página falsa as baixa num Worker, como o player de verdade, e
+ * conta aqui o que está usando.
+ */
+export type LiveFalsa = {
+  aoVivo: boolean
+  raidPara: string | null
+  assistidoSeg: number
+  variantes?: string[]
+  /** Sem playlist (player que não usa HLS ou que falhou): a qualidade fica desconhecida. */
+  semPlaylist?: boolean
+  qualidadeUsada?: string | null
+  alturaVideo?: number
+  playlistsMestre?: number
+}
+
+export const VARIANTES_PADRAO = ['160p30', '360p30', '480p30', '720p60']
+
+/** Playlist HLS mestre (RFC 8216) com as variantes do canal, como a da Twitch. */
+export function playlistMestre(variantes: readonly string[]): string {
+  const linhas = ['#EXTM3U']
+  for (const g of variantes) {
+    const [altura, quadros] = g.split('p').map(Number) as [number, number]
+    const largura = Math.round((altura * 16) / 9)
+    linhas.push(
+      `#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="${g}",NAME="${g}",AUTOSELECT=YES,DEFAULT=YES`,
+      `#EXT-X-STREAM-INF:BANDWIDTH=${altura * 2500},RESOLUTION=${largura}x${altura},VIDEO="${g}",FRAME-RATE=${quadros}.000`,
+      `/live/hls/midia/${g}.m3u8`,
+    )
+  }
+  return `${linhas.join('\n')}\n`
 }
 
 export type ServidorFalso = {
@@ -128,6 +163,30 @@ export async function iniciarServidorFalso(porta = 0): Promise<ServidorFalso> {
     }
     if (u.pathname === '/comum') {
       return responder(res, 200, 'text/html', '<!doctype html><title>comum</title><p>popup comum</p>')
+    }
+    if (u.pathname === '/live/worker.js') {
+      return responder(res, 200, 'text/javascript', workerLive)
+    }
+    if (u.pathname.startsWith('/live/hls/midia/')) {
+      return responder(res, 200, 'application/vnd.apple.mpegurl', '#EXTM3U\n#EXT-X-TARGETDURATION:2\n')
+    }
+    if (u.pathname.startsWith('/live/hls/')) {
+      const l = live(decodeURIComponent(u.pathname.slice('/live/hls/'.length).replace(/\.m3u8$/, '')))
+      if (l.semPlaylist || !l.aoVivo) return responder(res, 404, 'text/plain', '')
+      l.playlistsMestre = (l.playlistsMestre ?? 0) + 1
+      return responder(
+        res,
+        200,
+        'application/vnd.apple.mpegurl',
+        playlistMestre(l.variantes ?? VARIANTES_PADRAO),
+      )
+    }
+    if (u.pathname === '/live/qualidade' && req.method === 'POST') {
+      const q = JSON.parse(await corpo(req)) as { canal: string; grupo: string | null; altura: number }
+      const l = live(q.canal)
+      l.qualidadeUsada = q.grupo
+      l.alturaVideo = q.altura
+      return responder(res, 204, 'text/plain', '')
     }
     if (u.pathname.startsWith('/live/')) {
       const canal = u.pathname.slice('/live/'.length)

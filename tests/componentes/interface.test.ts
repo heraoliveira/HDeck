@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LINHAS } from '../../src/shared/configuracoes/catalogo.ts'
 import { estadosConta } from '../../src/shared/tipos/dominio.ts'
@@ -194,6 +195,73 @@ describe('painéis no estilo do app', () => {
       canal: 'contas.mover',
       dados: { id: c.id, grupoId: b.id, posicao: 1000 },
     })
+  })
+
+  it('RN-021 RN-007 botão direito na conta (lateral aberta e recolhida) abre o painel dela, sem abrir a conta', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    m.novaConta({ nome: 'Beta' })
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    for (const recolhida of [false, true]) {
+      loja.lateralRecolhida = recolhida
+      loja.dialogos = []
+      chamadas.length = 0
+      const r = render(BarraLateral)
+      const alvo = within(r.container).getByTitle('Alfa')
+      await fireEvent.contextMenu(alvo, { clientX: 30, clientY: 40 })
+      expect(loja.dialogos.at(-1)).toMatchObject({ qual: 'painelConta', id: a.id })
+      // Nada de ativar ou selecionar a conta por causa do botão direito.
+      expect(chamadas.filter((x) => /ativar|selecionar|ligar/.test(x.canal))).toEqual([])
+      r.unmount()
+    }
+    loja.lateralRecolhida = false
+  })
+
+  it('RN-021 RN-020 painel da conta: aceleração por hardware liga e desliga só nesta conta', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    const b = m.novaConta({ nome: 'Beta' })
+    m.relogio.avancar(50)
+    loja.snap = m.motor.snapshot()
+    const r = render(PainelConta, { id: a.id, x: 10, y: 10 })
+    const tela = within(r.container)
+    expect(tela.getByText(/Usa a placa de vídeo para desenhar o jogo/)).toBeTruthy()
+    const sw = tela.getByRole('switch', { name: 'Aceleração por hardware' })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    await fireEvent.click(sw)
+    expect(chamadas.at(-1)).toEqual({ canal: 'contas.editar', dados: { id: a.id, aceleracaoHardware: true } })
+    // O main aplica na mesma fonte de verdade da edição da conta (RN-020).
+    m.motor.editarConta(a.id, { aceleracaoHardware: true })
+    loja.snap = m.motor.snapshot()
+    await tick()
+    expect(tela.getByRole('switch', { name: 'Aceleração por hardware' }).getAttribute('aria-checked')).toBe(
+      'true',
+    )
+    expect(loja.snap.contas.find((x) => x.id === b.id)?.aceleracaoHardware).toBe(false)
+    // O aviso de reiniciar segue o estado da conta que o main informa.
+    expect(Boolean(tela.queryByText(/Vale quando o HDeck reiniciar/))).toBe(
+      loja.snap.estados[a.id]!.aceleracaoPendente,
+    )
+    await fireEvent.click(tela.getByRole('switch', { name: 'Aceleração por hardware' }))
+    expect(chamadas.at(-1)).toEqual({
+      canal: 'contas.editar',
+      dados: { id: a.id, aceleracaoHardware: false },
+    })
+    r.unmount()
+  })
+
+  it('RN-021 conta já aberta mostra que a troca vale ao reiniciar o HDeck, sem perder o login', async () => {
+    const m = preparar()
+    const a = m.novaConta({ nome: 'Alfa' })
+    m.motor.ligarConta(a.id)
+    m.relogio.avancar(3000)
+    m.motor.editarConta(a.id, { aceleracaoHardware: true })
+    loja.snap = m.motor.snapshot()
+    const tela = within(render(PainelConta, { id: a.id, x: 10, y: 10 }).container)
+    expect(tela.getByText(/Vale quando o HDeck reiniciar/).textContent).toBe(
+      'Vale quando o HDeck reiniciar: esta conta já abriu agora. O login continua.',
+    )
   })
 
   it('RN-007 RN-037 RN-058 painel do grupo: endereço das contas novas, otimizar e fora da tela', async () => {

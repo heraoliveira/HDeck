@@ -21,7 +21,8 @@ export const OPCOES = {
   recarregarH: [0, 2, 4, 6, 12, 24] as const,
   memoriaMB: [0, 1024, 1536, 2048, 3072] as const,
   cacheDias: [0, 1, 7] as const,
-  qualidade: ['160p', '360p', '480p', '720p', 'auto'] as const,
+  // RN-093: 'minima' = a menor qualidade que a transmissão oferece (padrão de instalações novas).
+  qualidade: ['minima', '160p', '360p', '480p', '720p', 'auto'] as const,
   livesPorConta: [0, 1, 2, 3, 5] as const,
   religarMin: [30, 60, 120, 240, 360] as const,
   som: ['todas', 'ativa', 'nenhuma'] as const,
@@ -90,7 +91,7 @@ const tiposAvisoConfig = z
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 
 export const configSchema = z.object({
-  versao: z.literal(5).default(5),
+  versao: z.literal(6).default(6),
   geral: z
     .object({
       iniciarComWindows: z.boolean().default(false),
@@ -134,7 +135,7 @@ export const configSchema = z.object({
     .object({
       ligadas: z.boolean().default(true),
       economico: z.boolean().default(true),
-      qualidade: z.enum(OPCOES.qualidade).default('160p'),
+      qualidade: z.enum(OPCOES.qualidade).default('minima'),
       porConta: umDe(OPCOES.livesPorConta, 0),
       voltarAoCanal: z.boolean().default(true),
       desligarEncerrada: z.boolean().default(true),
@@ -241,13 +242,21 @@ export function migrarConfig(bruto: unknown): Config {
     obj.economia = eco
     obj.versao = 5
   }
+  if (obj.versao === 5) {
+    // v6 criou a "Menor disponível" (RN-093) como padrão das instalações novas. Quem já usava o HDeck
+    // fica com a qualidade que tinha: sem valor gravado, era o padrão antigo (160p).
+    const lv = (obj.lives ?? {}) as Record<string, unknown>
+    if (lv.qualidade === undefined) lv.qualidade = '160p'
+    obj.lives = lv
+    obj.versao = 6
+  }
   const r = configSchema.safeParse(obj)
   if (r.success) return r.data
   // Campo inválido: descarta só as seções com problema.
-  const limpo: Record<string, unknown> = { versao: 5 }
+  const limpo: Record<string, unknown> = { versao: 6 }
   for (const [chave, valor] of Object.entries(obj)) {
     if (chave === 'versao') continue
-    const parcial = configSchema.safeParse({ versao: 5, [chave]: valor })
+    const parcial = configSchema.safeParse({ versao: 6, [chave]: valor })
     if (parcial.success) limpo[chave] = valor
   }
   return configSchema.parse(limpo)

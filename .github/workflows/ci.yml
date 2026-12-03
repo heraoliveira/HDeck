@@ -1,4 +1,6 @@
 # CI (Seção 15.3): pnpm verificar em windows-latest; instalador nos pushes da main.
+# O instalador é só construído e guardado como artefato (sem publicar, sem token); depois os testes do
+# executável empacotado rodam nele. Publicar no GitHub Releases é outro passo (pnpm publicar).
 name: CI
 on:
   push:
@@ -25,6 +27,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm regras
+      - run: pnpm knip
       - run: pnpm cobertura
       - run: pnpm build
       - run: pnpm exec playwright test --config tests/playwright.config.ts --project seguranca --project e2e --reporter=github,list
@@ -50,7 +53,15 @@ jobs:
           dotnet-version: 10.0.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm dist
+      # Executável empacotado: instalador e latest.yml gerados, fuses, abre a interface de dentro do asar.
+      # Com HDECK_EXIGIR_EMPACOTADO=1, faltar o executável é falha (não é pulado).
+      - run: pnpm empacotado --reporter=github,list
+        env:
+          HDECK_EXIGIR_EMPACOTADO: "1"
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/latest.yml
+          if-no-files-found: error

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ControleLives } from '../../src/main/nucleo/lives/lives.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
 import type { Live } from '../../src/shared/tipos/dominio.ts'
-import { FabricaLivesFalsa } from '../falsos/paginas.ts'
+import { FabricaLivesFalsa, logMudo } from '../falsos/paginas.ts'
 import { esvaziarPromessas, RelogioFalso } from '../falsos/relogio.ts'
 
 const live = (id: string, contaId = 'c1', p: Partial<Live> = {}): Live => ({
@@ -21,12 +21,18 @@ function montar(cfgLives: Partial<Config['lives']> = {}) {
   const config = { ...base, lives: { ...base.lives, ...cfgLives } }
   const fab = new FabricaLivesFalsa()
   const avisos: string[] = []
-  const c = new ControleLives(r, () => config, fab, {
-    encerrou: (l) => avisos.push(`encerrou:${l.id}`),
-    voltou: (l) => avisos.push(`voltou:${l.id}`),
-    pedeLogin: (l) => avisos.push(`login:${l.id}`),
-    mudou: () => {},
-  })
+  const c = new ControleLives(
+    r,
+    () => config,
+    fab,
+    {
+      encerrou: (l) => avisos.push(`encerrou:${l.id}`),
+      voltou: (l) => avisos.push(`voltou:${l.id}`),
+      pedeLogin: (l) => avisos.push(`login:${l.id}`),
+      mudou: () => {},
+    },
+    logMudo,
+  )
   c.iniciar()
   return { r, config, fab, avisos, c }
 }
@@ -66,6 +72,8 @@ describe('lives', () => {
     expect(m.c.mostrar('a', true)).toBe(true)
     expect(p.visivel).toBe(true)
     expect(p.som).toBe(true)
+    // RN-098: o player escondido continua econômico enquanto a janela do "Mostrar" está aberta.
+    expect(p.economico).toBe(true)
     m.c.esconder('a')
     expect(p.visivel).toBe(false)
     expect(p.som).toBe(false)
@@ -84,7 +92,7 @@ describe('lives', () => {
   })
 
   it('RN-085 qualidade vale para as que abrirem ou recarregarem depois', () => {
-    const m = montar()
+    const m = montar({ qualidade: '160p' })
     m.c.sincronizar([live('a')], new Set(['c1']))
     expect(m.fab.abertas()[0]!.carregamentos[0]!.qualidade).toBe('160p')
     m.config.lives.qualidade = '720p'
