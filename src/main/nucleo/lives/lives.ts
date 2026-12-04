@@ -54,8 +54,12 @@ type Viva = {
   carregouAoConferir: boolean
   /** Leituras inconclusivas seguidas na conferência em curso (RN-096). */
   tentativas: number
-  /** Leituras inconclusivas seguidas fora da conferência (só para o registro). */
+  /** Leituras inconclusivas seguidas fora da conferência. */
   desconhecidas: number
+  /** Leituras inconclusivas seguidas sem nenhum vídeo ao vivo tocando (RN-096: a live acabou sem marca). */
+  semAoVivo: number
+  /** A última leitura achou um vídeo ao vivo tocando. */
+  videoAoVivo: boolean
   qualidade: QualidadeLive | null
   /** RN-090: quando o botão de bônus foi procurado pela última vez; null = ainda não nesta página. */
   bonusEm: number | null
@@ -68,6 +72,11 @@ const ESPERA_CONFERIR_MS = 20_000
 const TENTATIVAS_CONFERIR = 3
 /** RN-096: leituras inconclusivas seguidas de uma live aberta que vão para o registro. */
 const REGISTRAR_DESCONHECIDAS = 3
+/**
+ * RN-096: leituras inconclusivas seguidas (30 s cada) sem nenhum vídeo ao vivo tocando que fecham a live
+ * como encerrada: a página mudou e não mostra a marca de offline, mas também não há live tocando.
+ */
+export const ENCERRAR_SEM_AO_VIVO = 6
 /** RN-090: de quanto em quanto tempo a live tocando procura o botão de resgatar bônus. */
 export const BONUS_A_CADA_MS = 5 * 60_000
 
@@ -230,14 +239,26 @@ export class ControleLives {
     if (!this.atual(v, pagina)) return
     if (r === 'estado_desconhecido') {
       v.desconhecidas++
+      v.semAoVivo = v.videoAoVivo ? 0 : v.semAoVivo + 1
       if (v.desconhecidas === REGISTRAR_DESCONHECIDAS)
         this.log.aviso('live sem estado conhecido', {
           plataforma: v.live.plataforma,
           leituras: v.desconhecidas,
         })
+      // Nenhum vídeo ao vivo tocando por 3 min: a live acabou, mesmo sem a marca de offline na página.
+      if (v.semAoVivo >= ENCERRAR_SEM_AO_VIVO && v.estado !== 'encerrada') {
+        this.log.aviso('live sem vídeo ao vivo; dada como encerrada', {
+          plataforma: v.live.plataforma,
+          leituras: v.semAoVivo,
+        })
+        v.desconhecidas = 0
+        v.semAoVivo = 0
+        this.encerrou(v)
+      }
       return
     }
     v.desconhecidas = 0
+    v.semAoVivo = 0
     if (r === 'pede_login') return this.pediuLogin(v)
     if (r === 'offline_confirmado') {
       if (v.estado !== 'encerrada') this.encerrou(v)
@@ -277,6 +298,8 @@ export class ControleLives {
       carregouAoConferir: false,
       tentativas: 0,
       desconhecidas: 0,
+      semAoVivo: 0,
+      videoAoVivo: false,
       qualidade: null,
       bonusEm: null,
     }
@@ -339,8 +362,11 @@ export class ControleLives {
 
   private async lerPagina(v: Viva, pagina: PaginaLive): Promise<Leitura> {
     v.lendo = true
+    v.videoAoVivo = false
     try {
-      return classificarLeitura(await pagina.lerEstado())
+      const l = await pagina.lerEstado()
+      v.videoAoVivo = l?.tocando === true
+      return classificarLeitura(l)
     } catch (e) {
       this.log.info('falha ao ler a live', { plataforma: v.live.plataforma, erro: String(e) })
       return 'estado_desconhecido'
