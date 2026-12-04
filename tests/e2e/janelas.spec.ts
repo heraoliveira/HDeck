@@ -319,6 +319,10 @@ test('RN-080 RN-085 RN-093 a live aberta na janela de lives usa a mesma qualidad
           .catch(() => 0)
       })
     await expect.poll(alturaNaJanela, { timeout: 60_000 }).toBe(360)
+  } finally {
+    await a.fechar()
+  }
+})
 
 test('RN-045 RN-020 RN-102 desligar a conta acelerada (com lives que continuam) não tira o consumo das outras contas', async () => {
   const a = await abrirApp()
