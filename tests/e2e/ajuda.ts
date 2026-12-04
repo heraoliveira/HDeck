@@ -55,7 +55,14 @@ export async function abrirApp(
         .catch(() => {})
       await app.close().catch(() => {})
       if (!opcoes.servidor) await servidor.fechar()
-      if (apagar) rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+      // A pasta temporária pode ficar presa alguns segundos depois de o app fechar (o navegador das contas
+      // ainda soltando arquivos no Windows): limpar é arrumação, não parte do teste, e não reprova o teste.
+      if (apagar)
+        try {
+          rmSync(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+        } catch (e) {
+          console.warn(`pasta temporária não apagada: ${String(e)}`)
+        }
     },
   }
 }
