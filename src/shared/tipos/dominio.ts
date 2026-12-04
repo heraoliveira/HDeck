@@ -115,6 +115,8 @@ export const contaSchema = z.object({
   aceleracaoHardware: z.boolean().default(false),
   /** RN-102: as lives desta conta continuam abertas com o jogo desligado. Desligada por padrão. */
   livesSemJogo: z.boolean().default(false),
+  /** RN-103: entra sozinha nos sorteios das lives anunciados no jogo. Desligada por padrão. */
+  sorteioAutomatico: z.boolean().default(false),
 })
 export type Conta = z.infer<typeof contaSchema>
 

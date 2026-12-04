@@ -312,6 +312,8 @@ async function iniciar(): Promise<void> {
       tecladoNoJogo = true
     },
     aoLinkDeLive: (contaId, url) => {
+      // RN-103: o link aberto pelo sorteio automático corre escondido, sem abrir a janela de lives.
+      if (motor?.linkDoSorteio(contaId, url)) return true
       const r = motor?.abrirLinkDeLive(contaId, url)
       if (!r?.ok) return false
       janelas.abrirLives(contaId, r.valor.id)

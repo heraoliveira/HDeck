@@ -14,6 +14,7 @@ import type {
   TextoVigiado,
 } from '@shared/tipos/dominio.ts'
 import type { QualidadeLive } from './lives/qualidade.ts'
+import type { ResultadoChat, ResultadoSeguir, SorteioLido } from './lives/sorteio.ts'
 
 export type Cancelar = () => void
 
@@ -78,6 +79,10 @@ export interface PaginaConta {
   /** Preenche sem enviar (RN-142). */
   preencherLogin(dados: DadosLogin, seletores: { usuario: string; senha: string } | null): Promise<boolean>
   existeSeletor(seletor: string): Promise<boolean>
+  /** RN-103: sorteios das lives que o jogo mostra (só lê); null = o jogo não tem sorteios. */
+  lerSorteios(): Promise<SorteioLido[] | null>
+  /** RN-103: clica no cartão do sorteio (abre a live dele); true se o cartão estava lá. */
+  clicarSorteio(indice: number): Promise<boolean>
   limparCache(): Promise<void>
   abrirDevtools(): void
   telaCheia(): void
@@ -108,6 +113,10 @@ export interface PaginaLive {
   lerEstado(): Promise<EstadoLidoLive>
   /** RN-090: clica no botão de resgatar bônus, se estiver lá e habilitado; true se clicou. */
   resgatarBonus(): Promise<boolean>
+  /** RN-103: escreve o texto no chat da live e envia. */
+  enviarNoChat(texto: string): Promise<ResultadoChat>
+  /** RN-103: segue o canal da live se ainda não segue. */
+  seguirCanal(): Promise<ResultadoSeguir>
   mostrar(somLigado: boolean): void
   esconder(): void
   definirEconomico(ligado: boolean): void

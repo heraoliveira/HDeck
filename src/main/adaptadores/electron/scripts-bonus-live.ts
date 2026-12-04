@@ -1,6 +1,6 @@
 /**
- * RN-090: o ÚNICO clique do HDeck. Roda no mundo isolado da página da live da Twitch
- * (nunca nas contas dos jogos, RN-001) e só no botão de resgatar bônus do chat.
+ * RN-090: o clique no bônus. Roda no mundo isolado da página da live da Twitch
+ * (nunca nas contas dos jogos, RN-001) e só no botão de resgatar bônus do chat. O sorteio (RN-103) mora em scripts-sorteio.ts.
  */
 
 const json = (v: unknown) => JSON.stringify(v)

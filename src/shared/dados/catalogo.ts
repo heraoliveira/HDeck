@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { type Jogo, jogoSchema } from '../tipos/dominio.ts'
 import bruto from './jogos.json' with { type: 'json' }
 import seletoresBrutos from './lives-seletores.json' with { type: 'json' }
+import sorteiosBrutos from './sorteios-jogos.json' with { type: 'json' }
 
 export function catalogoDeJogos(): Jogo[] {
   return z.object({ versao: z.number(), jogos: z.array(jogoSchema) }).parse(bruto).jogos
@@ -14,6 +15,20 @@ const seletoresPlataforma = z.object({
   aoVivo: z.string(),
   offline: z.string(),
   pedeLogin: z.string(),
+  /** RN-103: o campo de mensagem do chat e o botão de enviar. */
+  chat: z.object({ campo: z.string().min(1), enviar: z.string().min(1) }).optional(),
+  /**
+   * RN-103: o botão de seguir o canal (o chat só aceita mensagem de quem segue). `botao`/`seguindo` são
+   * seletores; `texto`/`textoSeguindo` acham o botão pelo texto quando o seletor muda (minúsculas).
+   */
+  seguir: z
+    .object({
+      botao: z.string().min(1),
+      seguindo: z.string().min(1),
+      texto: z.string().min(1),
+      textoSeguindo: z.string().min(1),
+    })
+    .optional(),
   /** RN-090: botão de resgatar o bônus do chat. Só a Twitch tem; a Kick não tem esse botão. */
   bonus: z.string().optional(),
   /** RN-096: sinais de ao vivo aqui dentro (barra lateral, recomendados da tela offline) são de outros canais. */
@@ -40,4 +55,23 @@ export function seletoresDasLives(): { twitch: SeletoresPlataforma; kick: Seleto
   return z
     .object({ versao: z.number(), twitch: seletoresPlataforma, kick: seletoresPlataforma })
     .parse(seletoresBrutos)
+}
+
+/**
+ * RN-103: onde cada jogo mostra os sorteios das lives (painel de eventos). `participando` e `meu` são
+ * classes do cartão; `kick` acha o selo da Kick dentro do cartão (sem ele, a live é da Twitch).
+ */
+const seletoresSorteio = z.object({
+  dominios: z.array(z.string().min(1)).min(1),
+  painel: z.string().min(1),
+  cartao: z.string().min(1),
+  nome: z.string().min(1),
+  kick: z.string().min(1),
+  participando: z.string().min(1),
+  meu: z.string().min(1),
+})
+export type SeletoresSorteio = z.infer<typeof seletoresSorteio>
+
+export function seletoresDosSorteios(): SeletoresSorteio[] {
+  return z.object({ versao: z.number(), jogos: z.array(seletoresSorteio) }).parse(sorteiosBrutos).jogos
 }

@@ -144,6 +144,11 @@ const urlDe = (l: Live) => (l.plataforma === 'twitch' ? `twitch.tv/${l.canal}` :
           <span class="cresce pequeno">{t('lives.semJogo')}</span>
           <Interruptor ligado={conta.livesSemJogo} rotulo={t('lives.semJogo')} aoMudar={(v) => chamar('contas.editar', { id: contaId, livesSemJogo: v })} />
         </div>
+        <!-- RN-103: entra sozinha nos sorteios das lives anunciados no jogo (desligada por padrão). -->
+        <div class="sem-jogo" title={t('lives.sorteioDica')}>
+          <span class="cresce pequeno">{t('lives.sorteio')}</span>
+          <Interruptor ligado={conta.sorteioAutomatico} rotulo={t('lives.sorteio')} aoMudar={(v) => chamar('contas.editar', { id: contaId, sorteioAutomatico: v })} />
+        </div>
       {/if}
       <div class="topo-lista"><strong>{t('lj.lives')}</strong> <span class="muted">{daConta.length}</span></div>
       <div class="abas" role="tablist">

@@ -13,6 +13,7 @@ import {
   VigiaAltura,
   valorDaVariante,
 } from '../../nucleo/lives/qualidade.ts'
+import type { ResultadoChat, ResultadoSeguir } from '../../nucleo/lives/sorteio.ts'
 import type { EstadoLidoLive, EventosLive, FabricaLives, Log, PaginaLive } from '../../nucleo/portas.ts'
 
 /** RN-090: clica no bônus numa página de live; falha ou página fechada = não clicou. */
@@ -35,6 +36,7 @@ import { bitmapLogo } from './icones.ts'
 import { CapturaPlaylist } from './live-playlist.ts'
 import { scriptResgatarBonus } from './scripts-bonus-live.ts'
 import { MUNDO_ISOLADO, scriptAlturaVideo, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
+import { scriptEnviarChat, scriptSeguirCanal } from './scripts-sorteio.ts'
 
 const estadoSchema = z.object({
   aoVivo: z.boolean(),
@@ -343,6 +345,41 @@ class PaginaLiveElectron implements PaginaLive {
     const paginas = [this.pagina(), visivel, this.naJanela()?.paginaDa(this.live.id)]
     const r = await Promise.all(paginas.map((wc) => clicarBonus(wc, sel)))
     return r.includes(true)
+  }
+
+  /** RN-103: escreve e envia o texto no chat da página oculta (a que fica aberta enquanto a live está ligada). */
+  async enviarNoChat(texto: string): Promise<ResultadoChat> {
+    const chat = this.sel.chat
+    const wc = this.pagina()
+    if (!chat || !wc) return 'sem_pagina'
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(
+        MUNDO_ISOLADO,
+        [{ code: scriptEnviarChat(chat, texto) }],
+        true,
+      )
+      return r === 'enviado' || r === 'sem_chat' ? r : 'nao_enviou'
+    } catch {
+      return 'nao_enviou'
+    }
+  }
+
+  /** RN-103: segue o canal na página oculta, se ainda não segue (o chat só aceita mensagem de seguidor). */
+  async seguirCanal(): Promise<ResultadoSeguir> {
+    const seguir = this.sel.seguir
+    const wc = this.pagina()
+    if (!wc) return 'sem_pagina'
+    if (!seguir) return 'sem_botao'
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(
+        MUNDO_ISOLADO,
+        [{ code: scriptSeguirCanal(seguir) }],
+        true,
+      )
+      return r === 'ja_segue' || r === 'seguiu' || r === 'sem_botao' ? r : 'nao_seguiu'
+    } catch {
+      return 'nao_seguiu'
+    }
   }
 
   /** RN-083: "Mostrar" abre a live numa janela pequena visível, na mesma sessão. */

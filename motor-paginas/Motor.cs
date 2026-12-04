@@ -278,7 +278,7 @@ sealed class Motor
                     (int)D(m, "naturalLargura"), (int)D(m, "naturalAltura"));
                 return b == null ? null : Convert.ToBase64String(b);
             }
-            case "avaliar": return await pg.Avaliar(S(m, "codigo"));
+            case "avaliar": return await pg.Avaliar(S(m, "codigo"), B(m, "gesto"));
             case "avaliarPagina":
                 // Só no modo de teste: lê contadores do jogo falso no mundo da página.
                 if (!Teste) throw new InvalidOperationException("só no modo de teste");

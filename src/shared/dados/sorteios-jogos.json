@@ -1,0 +1,14 @@
+{
+  "versao": 1,
+  "jogos": [
+    {
+      "dominios": ["lolidle.com"],
+      "painel": "#rastreio-sorteio",
+      "cartao": ".srt",
+      "nome": ".srt-n",
+      "kick": ".srt-pl.kick",
+      "participando": "participando",
+      "meu": "meu"
+    }
+  ]
+}

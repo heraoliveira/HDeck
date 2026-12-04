@@ -64,6 +64,7 @@ export function criarConta(
     criadaEm: ctx.agora,
     aceleracaoHardware: dados.aceleracaoHardware ?? false,
     livesSemJogo: false,
+    sorteioAutomatico: false,
   }
   const r = contaSchema.safeParse(candidata)
   if (!r.success) return falha('invalida')

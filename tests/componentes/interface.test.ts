@@ -540,3 +540,64 @@ describe('lives: bônus da Twitch (RN-090)', () => {
     expect(seletoresDasLives().kick.bonus).toBeUndefined()
   })
 })
+
+const { scriptSeguirCanal } = await import('../../src/main/adaptadores/electron/scripts-sorteio.ts')
+
+describe('lives: seguir o canal antes do sorteio (RN-103)', () => {
+  const seguir = async (html: string, plataforma: 'twitch' | 'kick' = 'twitch', aoClicar?: () => void) => {
+    document.body.innerHTML = html
+    const cliques: string[] = []
+    for (const b of document.querySelectorAll('button')) {
+      b.getClientRects = () => [{}] as unknown as DOMRectList
+      b.addEventListener('click', () => {
+        cliques.push(b.id)
+        aoClicar?.()
+      })
+    }
+    const s = seletoresDasLives()[plataforma].seguir!
+    const pronto: Promise<string> = new Function(`return ${scriptSeguirCanal(s)}`)()
+    const r = await pronto
+    document.body.innerHTML = ''
+    return { r, cliques }
+  }
+
+  it('RN-103 já segue: não clica', async () => {
+    expect(await seguir(`<button id="u" data-a-target="unfollow-button">x</button>`)).toEqual({
+      r: 'ja_segue',
+      cliques: [],
+    })
+    expect(await seguir(`<main><button id="u">Seguindo</button></main>`, 'kick')).toEqual({
+      r: 'ja_segue',
+      cliques: [],
+    })
+  })
+
+  it('RN-103 não segue: clica em seguir (pelo seletor ou pelo texto) e confere que passou a seguir', async () => {
+    const virar = () => {
+      const b = document.querySelector('#s')!
+      b.setAttribute('data-a-target', 'unfollow-button')
+      b.textContent = 'Seguindo'
+    }
+    expect(
+      await seguir(
+        `<nav><button id="lat">Seguir</button></nav><button id="s" data-a-target="follow-button">Seguir</button>`,
+        'twitch',
+        virar,
+      ),
+    ).toEqual({ r: 'seguiu', cliques: ['s'] })
+    expect(await seguir(`<main><button id="s">Seguir</button></main>`, 'kick', virar)).toEqual({
+      r: 'seguiu',
+      cliques: ['s'],
+    })
+    // Clicou e não mudou (ex.: pediu login).
+    expect(await seguir(`<button id="s" data-a-target="follow-button">Follow</button>`)).toEqual({
+      r: 'nao_seguiu',
+      cliques: ['s'],
+    })
+    // Só o botão de seguir da barra lateral (outro canal): não clica.
+    expect(await seguir(`<nav><button id="lat">Seguir</button></nav>`)).toEqual({
+      r: 'sem_botao',
+      cliques: [],
+    })
+  }, 15_000)
+})

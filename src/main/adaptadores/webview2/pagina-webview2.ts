@@ -1,11 +1,14 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { type SeletoresSorteio, seletoresDosSorteios } from '@shared/dados/catalogo.ts'
 import { PADROES } from '@shared/dados/padroes-config.ts'
 import { t } from '@shared/i18n/index.ts'
 import type { Conta } from '@shared/tipos/dominio.ts'
-import { dominioDe, urlSemParametros } from '@shared/util/texto.ts'
+import { dominioDe, dominioPertence, urlSemParametros } from '@shared/util/texto.ts'
 import { type BaseWindow, type BrowserWindow, shell } from 'electron'
+import { z } from 'zod'
 import { validarEncontrados } from '../../nucleo/avisos/textos.ts'
+import type { SorteioLido } from '../../nucleo/lives/sorteio.ts'
 import type {
   DadosLogin,
   EventosPagina,
@@ -19,7 +22,21 @@ import type {
 import { decidirPopup, downloadBloqueado, podeAbrirFora } from '../../nucleo/seguranca/politicas.ts'
 import type { Perguntador } from '../electron/perguntador.ts'
 import { scriptExisteSeletor, scriptPreencher, scriptProcurarTextos } from '../electron/scripts-pagina.ts'
+import { scriptClicarSorteio, scriptLerSorteios } from '../electron/scripts-sorteio.ts'
 import type { ClienteMotor, EventoMotor } from './cliente-motor.ts'
+
+const SORTEIOS = seletoresDosSorteios()
+const sorteiosSchema = z
+  .array(
+    z.object({
+      indice: z.number().int().min(0),
+      plataforma: z.enum(['twitch', 'kick']),
+      nome: z.string(),
+      participando: z.boolean(),
+      meu: z.boolean(),
+    }),
+  )
+  .max(10)
 
 export type DependenciasWebView2 = {
   log: Log
@@ -196,8 +213,19 @@ class PaginaWebView2 implements PaginaConta {
     }
   }
 
-  private avaliar<T>(codigo: string, timeoutMs = 15_000): Promise<T> {
-    return this.d.motor.pedir<T>('avaliar', { conta: this.conta.id, codigo }, timeoutMs)
+  private avaliar<T>(codigo: string, timeoutMs = 15_000, gesto = false): Promise<T> {
+    return this.d.motor.pedir<T>(
+      'avaliar',
+      { conta: this.conta.id, codigo, ...(gesto ? { gesto: true } : {}) },
+      timeoutMs,
+    )
+  }
+
+  /** RN-103: os seletores de sorteio do jogo aberto (pelo domínio da página); null = o jogo não tem. */
+  private seletoresSorteio(): SeletoresSorteio | null {
+    const host = dominioDe(this.urlAtual())
+    if (!host) return null
+    return SORTEIOS.find((j) => j.dominios.some((d) => dominioPertence(host, d))) ?? null
   }
 
   carregar(url: string): void {
@@ -324,6 +352,20 @@ class PaginaWebView2 implements PaginaConta {
   async preencherLogin(dados: DadosLogin, seletores: Seletores | null): Promise<boolean> {
     if (this.fechada) return false
     return (await this.avaliar(scriptPreencher(dados.usuario, dados.senha, seletores))) === true
+  }
+
+  async lerSorteios(): Promise<SorteioLido[] | null> {
+    const sel = this.seletoresSorteio()
+    if (this.fechada || !sel) return null
+    const r = sorteiosSchema.safeParse(await this.avaliar(scriptLerSorteios(sel)))
+    return r.success ? r.data : null
+  }
+
+  /** RN-103: o clique vai como se fosse da pessoa, para o jogo poder abrir a live (pop-up). */
+  async clicarSorteio(indice: number): Promise<boolean> {
+    const sel = this.seletoresSorteio()
+    if (this.fechada || !sel) return false
+    return (await this.avaliar(scriptClicarSorteio(sel, indice), 15_000, true)) === true
   }
 
   async existeSeletor(seletor: string): Promise<boolean> {
