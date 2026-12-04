@@ -1,5 +1,5 @@
 {
-  "versao": 4,
+  "versao": 5,
   "twitch": {
     "urlCanal": "https://www.twitch.tv/{canal}",
     "dominios": ["twitch.tv", "www.twitch.tv", "m.twitch.tv"],
@@ -8,6 +8,10 @@
     "offline": "[data-a-target='player-overlay-offline'], .offline-recommendations-video-player, .channel-status-info--offline, .channel-root__player--offline, .channel-root__info--offline, .home-offline-hero, [data-a-target='home-offline-carousel']",
     "ignorarDentro": "[data-a-target='home-offline-carousel'], [data-a-target^='home-shelf'], .tw-tower, [data-a-target^='side-nav'], .side-nav, nav, aside",
     "pedeLogin": "[data-a-target='login-button']",
+    "chat": {
+      "campo": "[data-a-target='chat-input']",
+      "enviar": "[data-a-target='chat-send-button']"
+    },
     "bonus": ".claimable-bonus__icon, [data-test-selector='community-points-claim'], button[data-a-target='chat-claim-bonus-button'], .community-points-summary button[aria-label*='claim' i], .community-points-summary button[aria-label*='resgatar' i], button[aria-label='Claim Bonus' i], button[aria-label='Resgatar bônus' i]",
     "qualidade": {
       "tipo": "localStorage",
@@ -23,8 +27,15 @@
     "aoVivo": "[data-testid='live-indicator'], .live-badge, main [data-testid='viewer-count'], main [data-testid='livestream-title']",
     "offline": "[data-testid='offline-banner'], .offline-banner, main [data-testid='recently-streamed-categories']",
     "ignorarDentro": "nav, aside, [data-testid^='sidebar'], [data-testid='category-card-root']",
-    "offlineTexto": { "area": "main [class*='group/frame']", "texto": "^(offline|desconectad[oa])$" },
+    "offlineTexto": {
+      "area": "main [class*='group/frame']",
+      "texto": "^(offline|desconectad[oa])$"
+    },
     "pedeLogin": "[data-testid='login'], button[data-test='login']",
+    "chat": {
+      "campo": "[data-testid='chat-input']",
+      "enviar": "#send-message-button"
+    },
     "qualidade": {
       "tipo": "localStorage",
       "chave": "stream_quality",

@@ -472,7 +472,9 @@ sealed class Pagina
     }
 
     /// <summary>Roda um script num mundo isolado do quadro principal e devolve o valor (JSON).</summary>
-    public async Task<JsonNode?> Avaliar(string codigo)
+    /// <remarks>Com <paramref name="gesto"/>, o script conta como ação da pessoa (RN-103: o clique no cartão do
+    /// sorteio pode abrir a live num pop-up, que o HDeck intercepta).</remarks>
+    public async Task<JsonNode?> Avaliar(string codigo, bool gesto = false)
     {
         var w = Wv;
         var arvore = JsonNode.Parse(await w.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"))!;
@@ -486,6 +488,7 @@ sealed class Pagina
             ["contextId"] = ctx,
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
+            ["userGesture"] = gesto,
         }.ToJsonString()))!;
         if (r["exceptionDetails"] is JsonNode erro)
             throw new InvalidOperationException(erro["exception"]?["description"]?.ToString() ?? erro["text"]?.ToString() ?? "erro no script");

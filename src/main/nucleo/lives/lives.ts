@@ -2,6 +2,7 @@ import type { Config } from '@shared/config/esquema.ts'
 import type { EstadoLive, Live } from '@shared/tipos/dominio.ts'
 import type { Cancelar, EstadoLidoLive, FabricaLives, Log, PaginaLive, Relogio } from '../portas.ts'
 import type { QualidadeLive } from './qualidade.ts'
+import type { ResultadoChat } from './sorteio.ts'
 
 export type AvisosLive = {
   encerrou(live: Live): void
@@ -216,6 +217,13 @@ export class ControleLives {
 
   esconder(liveId: string): void {
     this.vivas.get(liveId)?.pagina?.esconder()
+  }
+
+  /** RN-103: manda um texto no chat de uma live aberta (o "!sorteio" dos sorteios). */
+  async enviarNoChat(liveId: string, texto: string): Promise<ResultadoChat> {
+    const pagina = this.vivas.get(liveId)?.pagina
+    if (!pagina) return 'sem_pagina'
+    return pagina.enviarNoChat(texto)
   }
 
   /** Recarrega as lives da conta (ex.: depois do login, RN-081), com a qualidade vigente (RN-085). */

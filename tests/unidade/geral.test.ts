@@ -55,11 +55,20 @@ describe('geral', () => {
     expect(scripts).not.toMatch(/\.click\(|dispatchEvent\(new (Mouse|Pointer|Keyboard)Event/)
   })
 
-  it('RN-001 RN-090 o único clique do HDeck é o do bônus da live da Twitch, num arquivo à parte', () => {
+  it('RN-001 RN-090 RN-103 os únicos cliques do HDeck são o do bônus da Twitch e o do sorteio, em arquivos à parte', () => {
     const comClique = arquivos('src')
       .filter((a) => /\.(ts|svelte)$/.test(a) && /\.click\(/.test(readFileSync(a, 'utf8')))
       .map((a) => a.replaceAll('\\', '/'))
-    expect(comClique).toEqual(['src/main/adaptadores/electron/scripts-bonus-live.ts'])
+      .sort()
+    expect(comClique).toEqual([
+      'src/main/adaptadores/electron/scripts-bonus-live.ts',
+      'src/main/adaptadores/electron/scripts-sorteio.ts',
+    ])
+    // O sorteio só escreve o comando do sorteio: o texto vem do núcleo, que só manda "!sorteio".
+    const nucleo = readFileSync('src/main/nucleo/lives/sorteio.ts', 'utf8')
+    expect(nucleo.match(/enviarNoChat\(liveId, [A-Z_]+\)/g)).toEqual([
+      'enviarNoChat(liveId, COMANDO_SORTEIO)',
+    ])
   })
 
   it('RN-003 sem anúncios, telemetria ou analytics: só as 4 dependências de produção', () => {

@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Lives: nova opção **Entrar sozinha nos sorteios das lives**, por conta (no painel de lives da conta; desligada em todas). Ligada, quando o jogo anuncia um sorteio (ex.: "Sorteio na live de RushBrr" no LoL Idle), o HDeck clica no sorteio, abre a live escondida, manda **!sorteio** no chat, espera o jogo mostrar "você está participando" e fecha a live depois, se ela não estava aberta antes. O resultado fica no histórico de avisos.
 - Lives: o player recebe só a qualidade escolhida (ex.: só o 160p), na live escondida, no painel da janela de lives e no "Mostrar"; ele não consegue mais subir sozinho para 360p ou outra.
 - Lives: uma live que acabou e ficava aberta (a página do canal tocava a live de outro canal, ou não mostrava a marca de offline) é fechada como encerrada em até 3 min; o registro passa a dizer o canal e o que a página mostrou.
 - Lives: a live aberta na janela de lives (ou no "Mostrar") usa a mesma qualidade mostrada na lista; se o player abrir noutra, o HDeck corrige com uma recarga.

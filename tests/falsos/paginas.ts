@@ -1,3 +1,4 @@
+import type { ResultadoChat, SorteioLido } from '../../src/main/nucleo/lives/sorteio.ts'
 import type {
   CanaisLocais,
   ClienteHttp,
@@ -105,6 +106,20 @@ export class PaginaFalsa implements PaginaConta {
     this.campos = dados
     return true
   }
+  /** RN-103: sorteios que o jogo falso mostra (null = o jogo não tem sorteios). */
+  sorteios: SorteioLido[] | null = null
+  cliquesSorteio: number[] = []
+  /** Link que o clique no cartão abre (o motor recebe como pop-up); null = o clique não abre nada. */
+  aoClicarSorteio: ((indice: number) => void) | null = null
+  async lerSorteios(): Promise<SorteioLido[] | null> {
+    return this.sorteios ? this.sorteios.map((x) => ({ ...x })) : null
+  }
+  async clicarSorteio(indice: number): Promise<boolean> {
+    this.cliquesSorteio.push(indice)
+    if (!this.sorteios?.[indice]) return false
+    this.aoClicarSorteio?.(indice)
+    return true
+  }
   async existeSeletor(s: string): Promise<boolean> {
     return this.seletoresExistentes.has(s)
   }
@@ -173,6 +188,13 @@ export class PaginaLiveFalsa implements PaginaLive {
     this.bonusResgatados++
     return true
   }
+  /** RN-103: mensagens enviadas no chat; `chat` = o que a próxima tentativa responde. */
+  mensagens: string[] = []
+  chat: ResultadoChat = 'enviado'
+  async enviarNoChat(texto: string): Promise<ResultadoChat> {
+    if (this.chat === 'enviado') this.mensagens.push(texto)
+    return this.chat
+  }
   async lerEstado(): Promise<EstadoLidoLive> {
     this.leituras++
     if (this.segurar) await new Promise<void>((r) => this.presas.push(r))
@@ -212,9 +234,12 @@ export class FabricaLivesFalsa implements FabricaLives {
   urlDoCanal(p: PlataformaLive, canal: string): string {
     return p === 'twitch' ? `https://www.twitch.tv/${canal}` : `https://kick.com/${canal}`
   }
-  canalDaUrl(_p: PlataformaLive, url: string): string | null {
+  canalDaUrl(p: PlataformaLive, url: string): string | null {
     try {
-      return new URL(url).pathname.split('/').filter(Boolean)[0] ?? null
+      const u = new URL(url)
+      // Endereço da Kick é só da Kick; o resto (Twitch, live falsa) vale para a Twitch, como antes.
+      if (u.hostname.includes('kick') !== (p === 'kick')) return null
+      return u.pathname.split('/').filter(Boolean)[0] ?? null
     } catch {
       return null
     }

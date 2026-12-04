@@ -38,6 +38,11 @@ async function ligar(id: string, ligada: boolean) {
         <Interruptor ligado={conta.livesSemJogo} rotulo={t('lives.semJogo')} aoMudar={(v) => chamar('contas.editar', { id: contaId, livesSemJogo: v })} />
         <span class="cresce"><strong>{t('lives.semJogo')}</strong><br /><span class="muted pequeno">{t('lives.semJogoDica')}</span></span>
       </div>
+      <!-- RN-103: entra sozinha nos sorteios das lives anunciados no jogo (desligada por padrão). -->
+      <div class="linha item">
+        <Interruptor ligado={conta.sorteioAutomatico} rotulo={t('lives.sorteio')} aoMudar={(v) => chamar('contas.editar', { id: contaId, sorteioAutomatico: v })} />
+        <span class="cresce"><strong>{t('lives.sorteio')}</strong><br /><span class="muted pequeno">{t('lives.sorteioDica')}</span></span>
+      </div>
     {/if}
     {#each lives as l (l.id)}
       <div class="linha item">

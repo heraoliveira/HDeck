@@ -1,0 +1,76 @@
+/**
+ * RN-103: os scripts do sorteio automático das lives. Rodam num mundo isolado (o jogo não vê o HDeck).
+ * - No jogo: lê os cartões de sorteio do painel de eventos e clica no cartão (o jogo abre a live).
+ * - Na live: escreve "!sorteio" no chat e envia. É a única mensagem que o HDeck manda (RN-001).
+ */
+import type { SeletoresSorteio } from '@shared/dados/catalogo.ts'
+
+const json = (v: unknown) => JSON.stringify(v)
+
+/** Sorteios do painel: [{ indice, plataforma, nome, participando, meu }]. Painel escondido = nenhum. */
+export function scriptLerSorteios(s: SeletoresSorteio): string {
+  return `(() => {
+    const s = ${json(s)};
+    let painel = null;
+    try { painel = document.querySelector(s.painel) } catch { return null }
+    if (!painel || painel.hidden) return [];
+    return [...painel.querySelectorAll(s.cartao)].map((c, i) => ({
+      indice: i,
+      plataforma: c.querySelector(s.kick) ? 'kick' : 'twitch',
+      nome: ((c.querySelector(s.nome) || {}).textContent || '').trim().slice(0, 80),
+      participando: c.classList.contains(s.participando),
+      meu: c.classList.contains(s.meu),
+    })).slice(0, 10);
+  })()`
+}
+
+/** Clica no cartão do sorteio de número `indice`; true se ele estava lá. */
+export function scriptClicarSorteio(s: SeletoresSorteio, indice: number): string {
+  return `(() => {
+    const s = ${json(s)};
+    let painel = null;
+    try { painel = document.querySelector(s.painel) } catch { return false }
+    const c = painel && !painel.hidden ? painel.querySelectorAll(s.cartao)[${json(indice)}] : null;
+    if (!c) return false;
+    c.click();
+    return true;
+  })()`
+}
+
+/**
+ * Escreve o texto no chat e envia. O chat da Twitch e da Kick é um editor que só aceita texto "colado" ou
+ * digitado (um valor gravado direto ele ignora), então o texto entra como uma colagem; depois clica em
+ * enviar (ou Enter, se o botão não estiver lá). Confere 1,5 s depois se o campo esvaziou (= enviou).
+ * Devolve 'enviado', 'sem_chat' (sem campo: ainda carregando, sem login ou chat fechado) ou 'nao_enviou'.
+ */
+export function scriptEnviarChat(chat: { campo: string; enviar: string }, texto: string): string {
+  return `new Promise((resolve) => {
+    const c = ${json(chat)}, texto = ${json(texto)};
+    const q = (x) => { try { return document.querySelector(x) } catch { return null } };
+    const campo = q(c.campo);
+    if (!campo || campo.getAttribute('contenteditable') === 'false' || campo.disabled) return resolve('sem_chat');
+    const valor = () => (campo.value !== undefined && campo.tagName !== 'DIV' ? campo.value : campo.textContent || '').trim();
+    campo.focus();
+    if (campo.tagName === 'TEXTAREA' || campo.tagName === 'INPUT') {
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value')?.set;
+      if (set) set.call(campo, texto); else campo.value = texto;
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', texto);
+      campo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      if (!valor().includes(texto)) document.execCommand('insertText', false, texto);
+    }
+    setTimeout(() => {
+      if (!valor().includes(texto)) return resolve('nao_enviou');
+      const botao = q(c.enviar);
+      if (botao && !botao.disabled) botao.click();
+      else {
+        const tecla = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+        campo.dispatchEvent(new KeyboardEvent('keydown', tecla));
+        campo.dispatchEvent(new KeyboardEvent('keyup', tecla));
+      }
+      setTimeout(() => resolve(valor().includes(texto) ? 'nao_enviou' : 'enviado'), 1500);
+    }, 300);
+  })`
+}

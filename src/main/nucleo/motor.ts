@@ -69,6 +69,7 @@ import {
   reordenarGrupos,
 } from './grupos/grupos.ts'
 import { ControleLives } from './lives/lives.ts'
+import { type LiveDoSorteio, SorteiosAutomaticos } from './lives/sorteio.ts'
 import { metricasPorConta, resumirConta, serieTotal, totais } from './painel/painel.ts'
 import { AgendaPing, resumoPing } from './ping/ping.ts'
 import type {
@@ -169,6 +170,10 @@ export class Motor {
   private otimizacao: AgendaOtimizacao
   private ping: AgendaPing
   private controleLives: ControleLives
+  /** RN-103: sorteios das lives anunciados no jogo. */
+  private sorteios: SorteiosAutomaticos
+  /** RN-103: o clique no cartão do sorteio está esperando o link que o jogo abre. */
+  private linkSorteio = new Map<string, (url: string) => void>()
   /** RN-020: com que aceleração cada conta abriu pela primeira vez nesta execução. */
   private readonly aceleracaoAberta = new Map<string, boolean>()
   private avisos: CentralAvisos
@@ -256,6 +261,59 @@ export class Motor {
       },
       d.log,
     )
+    this.sorteios = new SorteiosAutomaticos(
+      r,
+      {
+        contas: () =>
+          this.config.lives.ligadas
+            ? [...this.rt]
+                .filter(([id, x]) => x.estado.fase === 'rodando' && this.conta(id)?.sorteioAutomatico)
+                .map(([id]) => id)
+            : [],
+        lerSorteios: async (id) => {
+          const pg = this.rt.get(id)?.pagina
+          return pg ? pg.lerSorteios() : null
+        },
+        linkDoCartao: (id, s) => {
+          const pg = this.rt.get(id)?.pagina
+          if (!pg) return Promise.resolve(null)
+          return new Promise<string | null>((resolver) => {
+            this.linkSorteio.set(id, (url) => resolver(url))
+            r.depois(10_000, () => {
+              if (this.linkSorteio.delete(id)) resolver(null)
+            })
+            void pg.clicarSorteio(s.indice).then(
+              (clicou) => {
+                if (!clicou && this.linkSorteio.delete(id)) resolver(null)
+              },
+              () => {
+                if (this.linkSorteio.delete(id)) resolver(null)
+              },
+            )
+          })
+        },
+        abrirLive: (id, url) => this.abrirLiveDoSorteio(id, url),
+        estadoLive: (liveId) => this.controleLives.estado(liveId),
+        enviarNoChat: (liveId, texto) => this.controleLives.enviarNoChat(liveId, texto),
+        devolverLive: (l) => this.devolverLiveDoSorteio(l),
+        concluiu: (id, nome, plataforma, certo, motivo) => {
+          d.log.info(certo ? 'entrou no sorteio da live' : 'não entrou no sorteio da live', {
+            plataforma,
+            motivo,
+          })
+          this.avisar(
+            'live',
+            id,
+            t(certo ? 'avisos.sorteioEntrou' : 'avisos.sorteioFalhou', {
+              canal: nome,
+              conta: this.nomeConta(id),
+            }),
+            `sorteio:${id}:${nome.toLowerCase()}`,
+          )
+        },
+      },
+      d.log,
+    )
     const discordUrl = d.endpoints?.discord ?? ((u: string) => u)
     const telegramUrl =
       d.endpoints?.telegram ?? ((tk: string) => `https://api.telegram.org/bot${tk}/sendMessage`)
@@ -329,6 +387,7 @@ export class Motor {
     this.otimizacao.iniciar()
     this.ping.iniciar()
     this.controleLives.iniciar()
+    this.sorteios.iniciar()
     this.sincronizarLives() // RN-102: lives de contas desligadas com "continuam com o jogo desligado"
     this.reagendarVarredura()
     this.reagendarMetricas()
@@ -349,6 +408,7 @@ export class Motor {
     this.otimizacao.parar()
     this.ping.parar()
     this.controleLives.parar()
+    this.sorteios.parar()
     this.avisos.esvaziar()
     this.filaDiscord.parar()
     this.filaTelegram.parar()
@@ -1715,6 +1775,56 @@ export class Motor {
       return ok(existente)
     }
     return this.adicionarLive(contaId, achado.plataforma, achado.canal)
+  }
+
+  /**
+   * RN-103: um link de live que o jogo abriu enquanto o HDeck clicava no cartão do sorteio é do sorteio:
+   * não abre a janela de lives (o sorteio corre escondido). true = o link foi usado pelo sorteio.
+   */
+  linkDoSorteio(contaId: string, url: string): boolean {
+    const esperando = this.linkSorteio.get(contaId)
+    if (!esperando) return false
+    if (!(['twitch', 'kick'] as const).some((p) => this.d.lives.canalDaUrl(p, url))) return false
+    this.linkSorteio.delete(contaId)
+    esperando(url)
+    return true
+  }
+
+  /** RN-103: liga a live do sorteio guardando como ela estava (para devolver igual depois). */
+  private abrirLiveDoSorteio(contaId: string, url: string): LiveDoSorteio | null {
+    let antes: Live | undefined
+    for (const p of ['twitch', 'kick'] as const) {
+      const canal = this.d.lives.canalDaUrl(p, url)
+      if (!canal) continue
+      antes = this.lives.find(
+        (l) => l.contaId === contaId && l.plataforma === p && l.canal.toLowerCase() === canal.toLowerCase(),
+      )
+      break
+    }
+    const r = this.abrirLinkDeLive(contaId, url)
+    if (!r.ok) {
+      this.d.log.aviso('a live do sorteio não abriu', { erro: String(r.erro) })
+      return null
+    }
+    return { liveId: r.valor.id, existia: antes !== undefined, ligadaAntes: antes?.ligada ?? false }
+  }
+
+  /** RN-103: a live que estava aberta continua; a que não estava fecha (e a criada para o sorteio sai). */
+  private devolverLiveDoSorteio(l: LiveDoSorteio): void {
+    const atual = this.lives.find((x) => x.id === l.liveId)
+    if (!atual) return
+    if (!l.existia) this.removerLive(l.liveId)
+    else if (!l.ligadaAntes && atual.ligada) this.ligarLive(l.liveId, false)
+  }
+
+  /** RN-103: sorteios em andamento agora (diagnóstico e testes). */
+  sorteiosEmAndamento(): string[] {
+    return this.sorteios.emAndamento()
+  }
+
+  /** RN-103: lê os sorteios na hora (testes; o normal é a cada 20 s). */
+  async varrerSorteios(): Promise<void> {
+    await this.sorteios.varrer()
   }
 
   /** "Ligar tudo" / "Desligar tudo" da janela de lives (de uma conta e uma plataforma). */
