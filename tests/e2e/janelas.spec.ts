@@ -16,7 +16,7 @@ const vivo = (pid: number) => {
   }
 }
 
-test('RN-092 live desligada ou conta desligada fecha o player escondido; o zelador fecha janela escondida órfã', async () => {
+test('RN-092 RN-102 live desligada ou conta desligada fecha o player escondido; o zelador respeita as lives que ficam com o jogo desligado e fecha janela escondida órfã', async () => {
   const a = await abrirApp()
   try {
     await garantirJogoFalso(a)
@@ -41,6 +41,28 @@ test('RN-092 live desligada ou conta desligada fecha o player escondido; o zelad
     await a.app.evaluate((_e, id) => (globalThis as H).hdeckTeste.motor.ligarLive(id, true), l.valor.id)
     await expect.poll(players).toBe(1)
     await a.app.evaluate((_e, id) => (globalThis as H).hdeckTeste.motor.desligarConta(id), c!)
+    await expect.poll(players).toBe(0)
+    // RN-102: com "Lives continuam com o jogo desligado", o zelador não fecha o player da conta desligada,
+    // e a medição seguinte não derruba o app (antes: "Object has been destroyed" e reabertura em ciclo).
+    await a.app.evaluate(
+      (_e, id) => (globalThis as H).hdeckTeste.motor.editarConta(id, { livesSemJogo: true }),
+      c!,
+    )
+    await expect.poll(players).toBe(1)
+    expect(await a.app.evaluate(() => (globalThis as H).hdeckTeste.zelarJanelas())).toBe(0)
+    await a.app.evaluate(() => (globalThis as H).hdeckTeste.motor.coletarMetricas())
+    expect(await players()).toBe(1)
+    // Se a janela do player for fechada por fora, a live abre outra (nada usa a janela morta).
+    await a.app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (!w.isDestroyed() && w.webContents.getURL().includes('/live/')) w.destroy()
+    })
+    await a.app.evaluate(() => (globalThis as H).hdeckTeste.motor.coletarMetricas())
+    await expect.poll(players).toBe(1)
+    await a.app.evaluate(
+      (_e, id) => (globalThis as H).hdeckTeste.motor.editarConta(id, { livesSemJogo: false }),
+      c!,
+    )
     await expect.poll(players).toBe(0)
     // Uma janela escondida que ninguém controla (ex.: pop-up de página oculta) é fechada pelo zelador.
     const fechadas = await a.app.evaluate(({ BrowserWindow }) => {

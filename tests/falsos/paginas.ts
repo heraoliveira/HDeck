@@ -193,7 +193,10 @@ export class PaginaLiveFalsa implements PaginaLive {
   definirEconomico(l: boolean): void {
     this.economico = l
   }
+  /** Simula a janela destruída por fora: o pid lança, como no Electron. */
+  pidLanca = false
   pid(): number | null {
+    if (this.pidLanca) throw new TypeError('Object has been destroyed')
     return this.fechada ? null : this.meuPid
   }
 }

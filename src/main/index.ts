@@ -1022,8 +1022,9 @@ async function iniciar(): Promise<void> {
     for (const w of BrowserWindow.getAllWindows()) {
       if (w.isDestroyed() || interfaces.has(w)) continue
       const liveId = janelasDasLives.get(w)
-      const live = liveId ? snap.lives.find((l) => l.id === liveId) : undefined
-      const daLiveLigada = !!live && live.ligada && snap.estados[live.contaId]?.estado !== 'desligada'
+      // Quem decide se a live fica aberta é o controle das lives (RN-082/RN-102: inclusive a de conta
+      // desligada com "Lives continuam com o jogo desligado"). Fechar por aqui uma que ele mantém derrubava o app.
+      const daLiveLigada = !!liveId && (snap.livesEstado[liveId] ?? 'desligada') !== 'desligada'
       if (daLiveLigada || (w.isVisible() && !liveId)) continue
       log.aviso('janela escondida fechada', { url: urlSemParametros(w.webContents.getURL()) })
       w.destroy()

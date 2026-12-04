@@ -79,6 +79,8 @@ class PaginaLiveElectron implements PaginaLive {
   /** Muda a cada carregamento: temporizadores e leituras de um carregamento antigo não valem mais. */
   private geracao = 0
   private timers: ReturnType<typeof setTimeout>[] = []
+  /** O próprio controle mandou fechar (fechar()); senão a janela foi fechada por fora. */
+  private fechando = false
   /** Altura real do vídeo quando não bate com a escolhida (ex.: "360p"); null = bate ou não se sabe. */
   private emUso: string | null = null
   private situacao: SituacaoQualidade = 'desconhecida'
@@ -100,7 +102,11 @@ class PaginaLiveElectron implements PaginaLive {
       webPreferences: { ...prefsPagina(live.contaId), offscreen: true, backgroundThrottling: false },
     })
     janelasDasLives.set(this.janela, live.id)
-    this.janela.on('closed', () => janelasDasLives.delete(this.janela))
+    this.janela.on('closed', () => {
+      janelasDasLives.delete(this.janela)
+      // Fechada por fora (não pelo controle): o controle abre outra página, nunca usa esta morta.
+      if (!this.fechando) ev.fechadaPorFora?.()
+    })
     const wc = this.janela.webContents
     this.captura = new CapturaPlaylist(wc, (texto) => this.opcoesLidas(texto), log)
     wc.setAudioMuted(true) // RN-083 / RN-101
@@ -113,6 +119,13 @@ class PaginaLiveElectron implements PaginaLive {
       if (principal) ev.navegou(url)
     })
     wc.on('render-process-gone', () => ev.morreu())
+  }
+
+  /** A página da live, ou null se a janela já foi destruída (nada pode tocar numa janela morta). */
+  private pagina(): WebContents | null {
+    if (this.janela.isDestroyed()) return null
+    const wc = this.janela.webContents
+    return wc.isDestroyed() ? null : wc
   }
 
   carregar(url: string, qualidade: string): void {
@@ -137,6 +150,7 @@ class PaginaLiveElectron implements PaginaLive {
       })
     }
     this.disponiveis = []
+    if (this.janela.isDestroyed()) return
     void this.janela.loadURL(url).catch(() => {})
   }
 
@@ -157,8 +171,8 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   private async gravar(valor: string): Promise<boolean> {
-    const wc = this.janela.webContents
-    if (wc.isDestroyed()) return false
+    const wc = this.pagina()
+    if (!wc) return false
     try {
       const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
         { code: scriptQualidade(this.sel.qualidade.chave, valor) },
@@ -170,8 +184,8 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   private recarregarUmaVez(): void {
-    const wc = this.janela.webContents
-    if (this.recarregou || wc.isDestroyed()) return
+    const wc = this.pagina()
+    if (this.recarregou || !wc) return
     this.recarregou = true
     wc.reload()
   }
@@ -227,8 +241,8 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   private async alturaDoVideo(): Promise<number> {
-    const wc = this.janela.webContents
-    if (wc.isDestroyed()) return 0
+    const wc = this.pagina()
+    if (!wc) return 0
     try {
       const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
         { code: scriptAlturaVideo(this.sel.video) },
@@ -264,6 +278,7 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   fechar(): void {
+    this.fechando = true
     this.geracao++
     this.limparTimers()
     this.captura.desligar()
@@ -272,9 +287,8 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   async lerEstado(): Promise<EstadoLidoLive> {
-    const wc = this.janela.webContents
-    if (!wc || wc.isDestroyed())
-      return { aoVivo: false, offline: false, pedeLogin: false, tocando: false, gravado: false }
+    const wc = this.pagina()
+    if (!wc) return { aoVivo: false, offline: false, pedeLogin: false, tocando: false, gravado: false }
     const r = await wc.executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptEstadoLive(this.sel) }])
     const lido = estadoSchema.parse(r)
     const altura = z.object({ altura: z.number() }).safeParse(r)
@@ -299,7 +313,8 @@ class PaginaLiveElectron implements PaginaLive {
       escolhida: this.escolha?.grupo,
       altura,
     })
-    this.carregar(this.janela.webContents.getURL(), this.modo)
+    const wc = this.pagina()
+    if (wc) this.carregar(wc.getURL(), this.modo)
   }
 
   /**
@@ -309,17 +324,16 @@ class PaginaLiveElectron implements PaginaLive {
   async resgatarBonus(): Promise<boolean> {
     const sel = this.sel.bonus
     if (!sel) return false
-    const paginas = [
-      this.janela.webContents,
-      this.visivel?.webContents,
-      this.naJanela()?.paginaDa(this.live.id),
-    ]
+    const visivel = this.visivel && !this.visivel.isDestroyed() ? this.visivel.webContents : null
+    const paginas = [this.pagina(), visivel, this.naJanela()?.paginaDa(this.live.id)]
     const r = await Promise.all(paginas.map((wc) => clicarBonus(wc, sel)))
     return r.includes(true)
   }
 
   /** RN-083: "Mostrar" abre a live numa janela pequena visível, na mesma sessão. */
   mostrar(somLigado: boolean): void {
+    const origem = this.pagina()
+    if (!origem) return
     if (this.visivel && !this.visivel.isDestroyed()) {
       this.visivel.webContents.setAudioMuted(!somLigado)
       this.visivel.focus()
@@ -341,7 +355,7 @@ class PaginaLiveElectron implements PaginaLive {
     this.visivel.on('closed', () => {
       this.visivel = null
     })
-    void this.visivel.loadURL(this.janela.webContents.getURL()).catch(() => {})
+    void this.visivel.loadURL(origem.getURL()).catch(() => {})
   }
 
   esconder(): void {
@@ -350,12 +364,12 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   definirEconomico(ligado: boolean): void {
-    if (!this.janela.isDestroyed()) this.janela.webContents.setFrameRate(ligado ? 1 : 30)
+    this.pagina()?.setFrameRate(ligado ? 1 : 30)
   }
 
   pid(): number | null {
-    const wc = this.janela.webContents
-    if (!wc || wc.isDestroyed()) return null
+    const wc = this.pagina()
+    if (!wc) return null
     const p = wc.getOSProcessId()
     return p > 0 ? p : null
   }

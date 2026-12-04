@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Corrigido: desligar uma conta com "Lives continuam com o jogo desligado" fazia o HDeck cair e reabrir em ciclo (a limpeza de janelas escondidas fechava as lives que deviam ficar, e a medição seguinte tocava na janela fechada).
 - Lives: a qualidade ao lado do nome é a real do vídeo (ex.: mostra 360p se o player subiu sozinho) e, se ficar fora da escolhida por uns 2 min, o HDeck aplica a menor de novo (no máximo a cada 10 min).
 - Lives da Twitch: o bônus do chat ("Clique para resgatar um bônus!") é resgatado sozinho, conferindo a cada 5 min em todas as lives abertas e tocando.
 - Lives da Twitch: o canal offline que mostra a vitrine de outros canais ao vivo ("AO VIVO") na página inicial não fica mais como "Tocando"; a live é dada como encerrada.
