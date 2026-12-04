@@ -413,8 +413,9 @@ export class Motor {
     this.filaLigar.limpar()
     this.otimizacao.parar()
     this.ping.parar()
-    this.controleLives.parar()
+    // Antes das lives: o sorteio em andamento devolve a live que usou (RN-103).
     this.sorteios.parar()
+    this.controleLives.parar()
     this.avisos.esvaziar()
     this.filaDiscord.parar()
     this.filaTelegram.parar()

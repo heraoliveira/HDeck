@@ -198,4 +198,14 @@ describe('RN-103 sorteio automático das lives', () => {
         .map((l) => l.id),
     ).toEqual([salva.valor.id])
   })
+
+  it('RN-103 fechar o HDeck no meio do sorteio devolve a live: a criada para o sorteio não fica salva', async () => {
+    const { m, a, jogo } = montar()
+    jogo.sorteios = [sorteio()]
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(2 * S)
+    expect(m.armazem.listarLives().filter((l) => l.contaId === a.id)).toHaveLength(1)
+    m.motor.encerrar()
+    expect(m.armazem.listarLives().filter((l) => l.contaId === a.id)).toEqual([])
+  })
 })

@@ -81,6 +81,8 @@ export class SorteiosAutomaticos {
   private timer: Cancelar | null = null
   private readonly tentativas = new Map<string, Tentativa>()
   private readonly ocupadas = new Set<string>()
+  /** A live que cada sorteio em andamento está usando (para devolver também se o HDeck parar no meio). */
+  private readonly livesEmUso = new Map<string, LiveDoSorteio>()
   private lendo = false
   private parado = false
 
@@ -99,6 +101,10 @@ export class SorteiosAutomaticos {
     this.parado = true
     this.timer?.()
     this.timer = null
+    // Parado no meio de um sorteio, a espera em curso não volta: a live usada é devolvida agora, senão a
+    // criada para o sorteio ficaria salva e ligada e abriria na próxima vez como uma live comum.
+    for (const l of this.livesEmUso.values()) this.p.devolverLive(l)
+    this.livesEmUso.clear()
   }
 
   /** Contas com um sorteio em andamento (diagnóstico e testes). */
@@ -153,10 +159,9 @@ export class SorteiosAutomaticos {
     t.emCurso = true
     this.tentativas.set(k, t)
     this.ocupadas.add(contaId)
-    const usada: { live: LiveDoSorteio | null } = { live: null }
     try {
       const r = await this.tentar(contaId, s, (l) => {
-        usada.live = l
+        this.livesEmUso.set(contaId, l)
       })
       this.p.concluiu(contaId, s.nome, s.plataforma, r === 'confirmado', r)
       if (r === 'confirmado') t.vezes = TENTATIVAS_POR_SORTEIO
@@ -166,7 +171,9 @@ export class SorteiosAutomaticos {
       this.p.concluiu(contaId, s.nome, s.plataforma, false, 'erro')
       return false
     } finally {
-      if (usada.live) this.p.devolverLive(usada.live)
+      const usada = this.livesEmUso.get(contaId)
+      this.livesEmUso.delete(contaId)
+      if (usada) this.p.devolverLive(usada)
       t.emCurso = false
       t.ultimaEm = this.relogio.agora()
       this.ocupadas.delete(contaId)
