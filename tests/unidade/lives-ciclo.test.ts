@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ControleLives, classificarLeitura } from '../../src/main/nucleo/lives/lives.ts'
+import { ControleLives, classificarLeitura, ENCERRAR_SEM_AO_VIVO } from '../../src/main/nucleo/lives/lives.ts'
 import type { EstadoLidoLive } from '../../src/main/nucleo/portas.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
 import type { Live } from '../../src/shared/tipos/dominio.ts'
@@ -139,6 +139,58 @@ describe('lives: estado lido (RN-096)', () => {
     p.falhar = null
     p.estadoLido = NADA
     await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    expect(p.fechada).toBe(false)
+  })
+
+  it('RN-096 live sem marca de offline e sem nenhum vídeo ao vivo tocando por 6 leituras (3 min) é dada como encerrada', async () => {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    await m.c.ler('a')
+    p.estadoLido = NADA
+    for (let i = 0; i < ENCERRAR_SEM_AO_VIVO - 1; i++) await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    expect(p.fechada).toBe(false)
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('encerrada')
+    expect(m.avisos).toEqual(['encerrou:a'])
+    expect(p.fechada).toBe(true)
+    expect(m.registro).toContain('live sem sinal de ao vivo; dada como encerrada')
+  })
+
+  it('RN-096 canal offline que toca a live de outro canal (marca de offline e selo de ao vivo) é dado como encerrado em 3 min', async () => {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    p.estadoLido = { ...OFFLINE, aoVivo: true, tocando: true }
+    for (let i = 0; i < ENCERRAR_SEM_AO_VIVO - 1; i++) await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('encerrada')
+    expect(p.fechada).toBe(true)
+  })
+
+  it('RN-096 erro de leitura não conta como indício de offline', async () => {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    p.falhar = new Error('página não responde')
+    for (let i = 0; i < ENCERRAR_SEM_AO_VIVO * 2; i++) await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    expect(p.fechada).toBe(false)
+  })
+
+  it('RN-096 vídeo ao vivo tocando sem marca de offline (sinais contraditórios) não encerra; a contagem recomeça', async () => {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    p.estadoLido = NADA
+    for (let i = 0; i < ENCERRAR_SEM_AO_VIVO - 1; i++) await m.c.ler('a')
+    p.estadoLido = { ...NADA, gravado: true, tocando: true }
+    await m.c.ler('a')
+    p.estadoLido = NADA
+    for (let i = 0; i < ENCERRAR_SEM_AO_VIVO - 1; i++) await m.c.ler('a')
     expect(m.c.estado('a')).toBe('tocando')
     expect(p.fechada).toBe(false)
   })
