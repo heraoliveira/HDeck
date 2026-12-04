@@ -61,18 +61,32 @@ const REENVIAR_APOS_MS = 90_000
 export const REPETIR_APOS_MS = 10 * 60_000
 export const TENTATIVAS_POR_SORTEIO = 3
 
+/**
+ * RN-103: o canal que o cartão mostra. Com um sorteio só, o jogo escreve a frase inteira ("Sorteio na live
+ * de X", ou em inglês); com vários, só o nome. O nome do canal não tem espaço: vale a última palavra.
+ */
+export function canalDoCartao(texto: string): string {
+  const m = /([A-Za-z0-9_-]+)\W*$/.exec(texto.trim())
+  return m?.[1] ?? texto.trim()
+}
+
+/** Os sorteios lidos com o nome do canal limpo (a chave do sorteio não muda quando a frase do cartão muda). */
+const limpar = (lidos: SorteioLido[] | null): SorteioLido[] | null =>
+  lidos?.map((s) => ({ ...s, nome: canalDoCartao(s.nome) })) ?? null
+
 const chave = (contaId: string, s: Pick<SorteioLido, 'plataforma' | 'nome'>) =>
   `${contaId}|${s.plataforma}|${s.nome.toLowerCase()}`
 
 /**
  * RN-103: o link da live a partir do nome que o jogo mostra, quando o clique no cartão não abriu nada.
- * Na Kick o endereço do canal troca "_" por "-"; na Twitch é o nome em minúsculas.
+ * O nome em minúsculas, como o jogo escreve (o "_" fica: kick.com/aninha_gameplay_trynda existe e com "-" não;
+ * uma live já salva com "-" é reaproveitada, porque na Kick os dois são o mesmo canal no HDeck).
  */
 export function linkPeloNome(plataforma: PlataformaLive, nome: string): string | null {
   const n = nome.trim()
   if (!/^[A-Za-z0-9_-]{1,60}$/.test(n)) return null
   return plataforma === 'kick'
-    ? `https://kick.com/${n.toLowerCase().replaceAll('_', '-')}`
+    ? `https://kick.com/${n.toLowerCase()}`
     : `https://www.twitch.tv/${n.toLowerCase()}`
 }
 
@@ -127,7 +141,7 @@ export class SorteiosAutomaticos {
         if (this.ocupadas.has(contaId)) continue
         let lidos: SorteioLido[] | null = null
         try {
-          lidos = await this.p.lerSorteios(contaId)
+          lidos = limpar(await this.p.lerSorteios(contaId))
         } catch {
           lidos = null
         }
@@ -225,7 +239,7 @@ export class SorteiosAutomaticos {
       await this.esperar(CONFIRMAR_A_CADA_MS)
       passou += CONFIRMAR_A_CADA_MS
       if (!this.vale(contaId)) return 'parado'
-      const agora = await this.p.lerSorteios(contaId).catch(() => null)
+      const agora = limpar(await this.p.lerSorteios(contaId).catch(() => null))
       const este = agora?.find(
         (x) => x.plataforma === s.plataforma && chave(contaId, x) === chave(contaId, s),
       )
@@ -250,6 +264,7 @@ export class SorteiosAutomaticos {
     let r: ResultadoChat = 'sem_pagina'
     for (let i = 0; i < 4; i++) {
       r = await this.p.enviarNoChat(liveId, COMANDO_SORTEIO).catch((): ResultadoChat => 'nao_enviou')
+      this.log.info('mensagem do sorteio no chat', { tentativa: i + 1, resultado: r })
       if (r === 'enviado') return r
       await this.esperar(CONFERIR_LIVE_MS)
     }

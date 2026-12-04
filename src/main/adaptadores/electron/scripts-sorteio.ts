@@ -77,19 +77,35 @@ export function scriptEnviarChat(chat: { campo: string; enviar: string }, texto:
     const campo = q(c.campo);
     if (!campo || campo.getAttribute('contenteditable') === 'false' || campo.disabled) return resolve('sem_chat');
     const valor = () => (campo.value !== undefined && campo.tagName !== 'DIV' ? campo.value : campo.textContent || '').trim();
+    const editor = !(campo.tagName === 'TEXTAREA' || campo.tagName === 'INPUT');
+    const cmd = (c, v) => { try { return document.execCommand(c, false, v) } catch { return false } };
+    const limpar = () => {
+      campo.focus();
+      if (editor) { cmd('selectAll'); cmd('delete'); }
+    };
     campo.focus();
-    if (campo.tagName === 'TEXTAREA' || campo.tagName === 'INPUT') {
+    if (!editor) {
       const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value')?.set;
       if (set) set.call(campo, texto); else campo.value = texto;
       campo.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
+      if (valor()) limpar();
       const dt = new DataTransfer();
       dt.setData('text/plain', texto);
       campo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      if (!valor().includes(texto)) document.execCommand('insertText', false, texto);
     }
-    setTimeout(() => {
-      if (!valor().includes(texto)) return resolve('nao_enviou');
+    // O editor da Kick só mostra a colagem um instante depois: espera antes de concluir que não entrou,
+    // e só então escreve o texto (uma vez só). Nunca envia nada além do texto exato (ex.: "!sorteio!sorteio").
+    const conferir = (passo) => setTimeout(() => {
+      if (valor() !== texto) {
+        if (passo === 0 && editor) {
+          limpar();
+          cmd('insertText', texto);
+          return conferir(1);
+        }
+        limpar();
+        return resolve('nao_enviou');
+      }
       const botao = q(c.enviar);
       if (botao && !botao.disabled) botao.click();
       else {
@@ -97,7 +113,8 @@ export function scriptEnviarChat(chat: { campo: string; enviar: string }, texto:
         campo.dispatchEvent(new KeyboardEvent('keydown', tecla));
         campo.dispatchEvent(new KeyboardEvent('keyup', tecla));
       }
-      setTimeout(() => resolve(valor().includes(texto) ? 'nao_enviou' : 'enviado'), 1500);
-    }, 300);
+      setTimeout(() => resolve(valor() === texto ? 'nao_enviou' : 'enviado'), 1500);
+    }, 400);
+    conferir(0);
   })`
 }

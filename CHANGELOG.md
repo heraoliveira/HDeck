@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Sorteio automático das lives, corrigido na Kick: o HDeck escrevia "!sorteio!sorteio" no chat (o editor da Kick mostra o texto colado com atraso) e o sorteio não aceitava; agora vai só "!sorteio" exato. O nome do canal sai certo também quando o cartão mostra "Sorteio na live de X", e o link da Kick mantém o "_" do nome.
 - Lives: nova opção **Entrar sozinha nos sorteios das lives**, por conta (no painel de lives da conta; desligada em todas). Ligada, quando o jogo anuncia um sorteio (ex.: "Sorteio na live de RushBrr" no LoL Idle), o HDeck clica no sorteio, abre a live escondida, segue o canal se a conta ainda não segue (o chat só aceita mensagem de seguidor) e, alguns segundos depois, manda **!sorteio** no chat, espera o jogo mostrar "você está participando" e fecha a live depois, se ela não estava aberta antes. O resultado fica no histórico de avisos.
 - Lives: o player recebe só a qualidade escolhida (ex.: só o 160p), na live escondida, no painel da janela de lives e no "Mostrar"; ele não consegue mais subir sozinho para 360p ou outra.
 - Lives: uma live que acabou e ficava aberta (a página do canal tocava a live de outro canal, ou não mostrava a marca de offline) é fechada como encerrada em até 3 min; o registro passa a dizer o canal e o que a página mostrou.
