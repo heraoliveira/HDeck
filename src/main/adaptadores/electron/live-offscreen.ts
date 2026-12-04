@@ -64,6 +64,8 @@ const ESPERA_OPCOES_MS = 45_000
 /** Conferências do vídeo depois de aplicar a qualidade (RN-094): 3 leituras, 10 s entre elas. */
 const CONFERIR_ALTURA_MS = 10_000
 const CONFERENCIAS_ALTURA = 3
+/** Tempo para o player do painel ou do "Mostrar" começar a tocar antes de conferir a qualidade dele. */
+const CONFERIR_VISTA_MS = 15_000
 
 class PaginaLiveElectron implements PaginaLive {
   private readonly janela: BrowserWindow
@@ -93,6 +95,7 @@ class PaginaLiveElectron implements PaginaLive {
     private readonly log: Log,
     /** A live aberta no painel da janela de lives, se houver (RN-090: o bônus vale lá também). */
     private readonly naJanela: () => LiveNaJanela | null = () => null,
+    private readonly aoFechar: () => void = () => {},
   ) {
     this.janela = new BrowserWindow({
       show: false,
@@ -278,6 +281,7 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   fechar(): void {
+    this.aoFechar()
     this.fechando = true
     this.geracao++
     this.limparTimers()
@@ -355,6 +359,7 @@ class PaginaLiveElectron implements PaginaLive {
     this.visivel.on('closed', () => {
       this.visivel = null
     })
+    this.seguirQualidade(this.visivel.webContents)
     void this.visivel.loadURL(origem.getURL()).catch(() => {})
   }
 
@@ -365,6 +370,44 @@ class PaginaLiveElectron implements PaginaLive {
 
   definirEconomico(ligado: boolean): void {
     this.pagina()?.setFrameRate(ligado ? 1 : 30)
+  }
+
+  /**
+   * RN-085/RN-093: outra vista desta live (painel da janela de lives, "Mostrar") é outro player, que decide
+   * a qualidade sozinho ao abrir. Grava nele a mesma preferência da página oculta antes de o player começar
+   * e confere o vídeo depois: noutra altura, grava de novo e recarrega uma vez.
+   */
+  seguirQualidade(wc: WebContents): void {
+    let recarregou = false
+    const aplicar = () => {
+      const valor = this.valorAtual()
+      if (valor === null || wc.isDestroyed()) return
+      void wc
+        .executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [
+          { code: scriptQualidade(this.sel.qualidade.chave, valor) },
+        ])
+        .catch(() => {})
+    }
+    wc.on('dom-ready', aplicar)
+    wc.on('did-finish-load', () => {
+      const t = setTimeout(async () => {
+        const alvo = this.modo === 'auto' ? 0 : (this.escolha?.altura ?? 0)
+        if (!alvo || recarregou || wc.isDestroyed()) return
+        const altura = await wc
+          .executeJavaScriptInIsolatedWorld(MUNDO_ISOLADO, [{ code: scriptAlturaVideo(this.sel.video) }])
+          .catch(() => 0)
+        if (typeof altura !== 'number' || altura <= 0 || altura === alvo || wc.isDestroyed()) return
+        recarregou = true
+        this.log.aviso('a live aberta na janela estava noutra qualidade; aplicando a escolhida', {
+          plataforma: this.live.plataforma,
+          escolhida: this.escolha?.grupo,
+          altura,
+        })
+        aplicar()
+        wc.reload()
+      }, CONFERIR_VISTA_MS)
+      wc.once('destroyed', () => clearTimeout(t))
+    })
   }
 
   pid(): number | null {
@@ -388,15 +431,28 @@ export class FabricaLivesElectron implements FabricaLives {
       | null = null,
   ) {}
 
+  /** A página oculta de cada live aberta: as outras vistas da live (painel, "Mostrar") seguem a qualidade dela. */
+  private readonly ocultas = new Map<string, PaginaLiveElectron>()
+
   criar(live: Live, eventos: EventosLive): PaginaLive {
     this.log.info('abrindo live', { plataforma: live.plataforma })
-    return new PaginaLiveElectron(
+    const p = new PaginaLiveElectron(
       live,
       this.seletores[live.plataforma],
       eventos,
       this.log,
       () => this.naJanela,
+      () => {
+        if (this.ocultas.get(live.id) === p) this.ocultas.delete(live.id)
+      },
     )
+    this.ocultas.set(live.id, p)
+    return p
+  }
+
+  /** RN-085/RN-093: a live aberta no painel da janela de lives usa a mesma qualidade da página oculta. */
+  vistaAberta(liveId: string, wc: WebContents): void {
+    this.ocultas.get(liveId)?.seguirQualidade(wc)
   }
 
   urlDoCanal(plataforma: PlataformaLive, canal: string): string {
@@ -451,6 +507,8 @@ export class FabricaLivesElectron implements FabricaLives {
  * Uma só por vez; trocar de live ou fechar a janela solta a anterior.
  */
 export class LiveNaJanela {
+  /** Chamado ao abrir a vista de uma live (a fábrica aplica nela a qualidade da página oculta). */
+  aoAbrir: ((liveId: string, wc: WebContents) => void) | null = null
   private view: WebContentsView | null = null
   private janela: BrowserWindow | null = null
   private readonly ouvidas = new WeakSet<BrowserWindow>()
@@ -483,6 +541,7 @@ export class LiveNaJanela {
           if (this.janela === janela) this.fechar()
         })
       }
+      this.aoAbrir?.(liveId, v.webContents)
       void v.webContents.loadURL(url).catch(() => {})
       this.view = v
       this.janela = janela

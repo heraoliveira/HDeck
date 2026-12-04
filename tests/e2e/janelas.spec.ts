@@ -276,3 +276,50 @@ test('RN-080 RN-092 desligar a live pelo botão da lista desliga de verdade; jan
     await a.fechar()
   }
 })
+
+test('RN-080 RN-085 RN-093 a live aberta na janela de lives usa a mesma qualidade da página oculta', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c] = await criarContas(a, 1)
+    await esperarEstado(a, c!, ['ativa', 'economica', 'escondida'])
+    a.servidor.estado.lives.vistaqual = {
+      aoVivo: true,
+      raidPara: null,
+      assistidoSeg: 0,
+      variantes: ['360p30', '480p30', '720p60'],
+    }
+    const id = await a.app.evaluate(
+      (_e, conta) => (globalThis as H).hdeckTeste.motor.adicionarLive(conta, 'twitch', 'vistaqual').valor.id,
+      c!,
+    )
+    await expect
+      .poll(
+        () => a.app.evaluate((_e, l) => (globalThis as H).hdeckTeste.motor.snapshot().livesQualidade[l], id),
+        {
+          timeout: 60_000,
+        },
+      )
+      .toBe('360p30')
+    // Algo mudou a preferência guardada (ex.: o próprio player): a vista nova não pode seguir isso.
+    await a.app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/live/vistaqual'))
+      await w?.webContents.executeJavaScript(`localStorage.setItem('video-quality', '{"default":"720p60"}')`)
+    })
+    await a.janela.evaluate(
+      ({ conta, live }) => (window as H).hdeck.lives.janela({ contaId: conta, liveId: live }),
+      { conta: c!, live: id },
+    )
+    const alturaNaJanela = () =>
+      a.app.evaluate(async () => {
+        const v = (globalThis as H).hdeckTeste.janelas.lives?.contentView.children[0]
+        if (!v) return 0
+        return v.webContents
+          .executeJavaScript("document.getElementById('v')?.videoHeight ?? 0")
+          .catch(() => 0)
+      })
+    await expect.poll(alturaNaJanela, { timeout: 60_000 }).toBe(360)
+  } finally {
+    await a.fechar()
+  }
+})
