@@ -121,7 +121,8 @@ sealed class Metricas
             IReadOnlyList<CoreWebView2ProcessExtendedInfo> infos;
             try
             {
-                infos = await env.GetProcessExtendedInfosAsync();
+                // Um navegador que não responde (ex.: saindo) também não segura a medição dos outros.
+                infos = await env.GetProcessExtendedInfosAsync().WaitAsync(TimeSpan.FromSeconds(3));
             }
             catch (Exception e)
             {
