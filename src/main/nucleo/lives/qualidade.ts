@@ -85,6 +85,47 @@ export function escolherVariante(variantes: readonly VarianteLive[], modo: strin
   return cabem.find((v) => v.altura === maiorAltura) ?? null
 }
 
+/**
+ * RN-093: a playlist mestre só com a variante escolhida, para o player não ter outra para usar
+ * (nem a automática dele, nem uma preferência antiga). Tira as outras #EXT-X-STREAM-INF (com a linha do
+ * endereço logo abaixo) e as #EXT-X-MEDIA de vídeo de outros grupos; o resto fica como veio.
+ * Devolve null quando não há o que mudar: modo Automática, playlist que não é mestre, nenhuma escolha
+ * ou só a escolhida já na lista.
+ */
+export function filtrarPlaylistMestre(texto: string, modo: string): string | null {
+  const escolha = escolherVariante(lerPlaylistMestre(texto), modo)
+  if (!escolha) return null
+  const linhas = texto.split(/\r?\n/)
+  const out: string[] = []
+  let tirou = false
+  for (let i = 0; i < linhas.length; i++) {
+    const linha = linhas[i] ?? ''
+    if (linha.startsWith('#EXT-X-STREAM-INF:')) {
+      const res = atributo(linha, 'RESOLUTION')
+      const altura = Number.parseInt(res?.split('x')[1] ?? '', 10)
+      const quadros = Math.round(Number.parseFloat(atributo(linha, 'FRAME-RATE') ?? '') || 30)
+      const grupo = atributo(linha, 'VIDEO') ?? `${altura}p${quadros}`
+      if (grupo === escolha.grupo) {
+        out.push(linha)
+        continue
+      }
+      // A linha seguinte (que não é comentário) é o endereço desta variante: sai junto.
+      tirou = true
+      while (i + 1 < linhas.length && (linhas[i + 1] ?? '').trim() === '') i++
+      if (i + 1 < linhas.length && !(linhas[i + 1] ?? '').startsWith('#')) i++
+      continue
+    }
+    if (linha.startsWith('#EXT-X-MEDIA:') && atributo(linha, 'TYPE') === 'VIDEO') {
+      if (atributo(linha, 'GROUP-ID') !== escolha.grupo) {
+        tirou = true
+        continue
+      }
+    }
+    out.push(linha)
+  }
+  return tirou ? out.join('\n') : null
+}
+
 /** Valor que o player da plataforma guarda para a variante (modelo do catálogo de seletores). */
 export function valorDaVariante(modelo: string, v: VarianteLive): string {
   return modelo.replaceAll('{grupo}', v.grupo).replaceAll('{altura}', String(v.altura))

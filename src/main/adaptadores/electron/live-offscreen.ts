@@ -6,6 +6,7 @@ import { BrowserWindow, nativeImage, shell, type WebContents, WebContentsView } 
 import { z } from 'zod'
 import {
   escolherVariante,
+  filtrarPlaylistMestre,
   lerPlaylistMestre,
   type SituacaoQualidade,
   type VarianteLive,
@@ -71,6 +72,8 @@ class PaginaLiveElectron implements PaginaLive {
   private readonly janela: BrowserWindow
   private visivel: BrowserWindow | null = null
   private readonly captura: CapturaPlaylist
+  /** Carregamento (geração) em que a escolha já foi feita a partir da playlist. */
+  private escolhaLidaEm = -1
   /** Modo de qualidade do carregamento atual ('minima', '160p'... ou 'auto'). */
   private modo = 'auto'
   /** Variante escolhida para este canal (mantida entre recargas do mesmo modo). */
@@ -111,7 +114,7 @@ class PaginaLiveElectron implements PaginaLive {
       if (!this.fechando) ev.fechadaPorFora?.()
     })
     const wc = this.janela.webContents
-    this.captura = new CapturaPlaylist(wc, (texto) => this.opcoesLidas(texto), log)
+    this.captura = new CapturaPlaylist(wc, (texto) => this.opcoesLidas(texto), log, this.filtro)
     wc.setAudioMuted(true) // RN-083 / RN-101
     // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -148,7 +151,7 @@ class PaginaLiveElectron implements PaginaLive {
       const g = this.geracao
       this.depois(ESPERA_OPCOES_MS, () => {
         if (g !== this.geracao || this.disponiveis.length > 0) return
-        this.captura.desligar()
+        // A captura continua: se a live começar depois, a playlist dela também chega só com a escolhida.
         this.informar('desconhecida')
       })
     }
@@ -156,6 +159,13 @@ class PaginaLiveElectron implements PaginaLive {
     if (this.janela.isDestroyed()) return
     void this.janela.loadURL(url).catch(() => {})
   }
+
+  /**
+   * RN-093: a playlist mestre que o player (desta página ou de outra vista da live) recebe, só com a
+   * variante escolhida; null = segue como veio (Automática ou nada a tirar).
+   */
+  private readonly filtro = (texto: string): string | null =>
+    this.modo === 'auto' ? null : filtrarPlaylistMestre(texto, this.modo)
 
   /** Valor que o player deve achar ao iniciar: a variante já escolhida, ou "auto" na Automática. */
   private valorAtual(): string | null {
@@ -199,6 +209,8 @@ class PaginaLiveElectron implements PaginaLive {
     if (variantes.length === 0) return
     this.disponiveis = variantes.map((v) => v.grupo)
     const escolha = escolherVariante(variantes, this.modo)
+    // A captura fica ligada: a mesma playlist chega de novo (o player pede outra vez) e não recomeça nada.
+    if (escolha && this.escolhaLidaEm === this.geracao && this.escolha?.grupo === escolha.grupo) return
     if (!escolha) {
       this.captura.desligar()
       this.informar('desconhecida')
@@ -213,6 +225,7 @@ class PaginaLiveElectron implements PaginaLive {
         this.recarregarUmaVez()
         return
       }
+      this.escolhaLidaEm = g
       this.informar('aplicada')
       this.conferirAltura(g, CONFERENCIAS_ALTURA)
     })
@@ -226,11 +239,9 @@ class PaginaLiveElectron implements PaginaLive {
       void this.alturaDoVideo().then((altura) => {
         if (g !== this.geracao) return
         if (altura === alvo) {
-          this.captura.desligar()
           this.informar('confirmada')
         } else if (restam > 1) this.conferirAltura(g, restam - 1)
         else {
-          this.captura.desligar()
           this.log.aviso('qualidade da live não confirmada', {
             plataforma: this.live.plataforma,
             escolhida: this.escolha?.grupo,
@@ -378,6 +389,8 @@ class PaginaLiveElectron implements PaginaLive {
    * e confere o vídeo depois: noutra altura, grava de novo e recarrega uma vez.
    */
   seguirQualidade(wc: WebContents): void {
+    // O player desta vista recebe a mesma playlist filtrada: só a variante escolhida existe para ele.
+    if (this.modo !== 'auto') new CapturaPlaylist(wc, () => {}, this.log, this.filtro).ligar()
     let recarregou = false
     const aplicar = () => {
       const valor = this.valorAtual()
