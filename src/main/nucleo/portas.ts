@@ -95,6 +95,8 @@ export type EventosLive = {
   carregou(url: string): void
   navegou(url: string): void
   morreu(): void
+  /** A janela da live foi fechada por fora (não pelo controle): a página não serve mais. */
+  fechadaPorFora?(): void
   /** RN-093/RN-094: o que aconteceu com a qualidade deste carregamento. */
   qualidade?(q: QualidadeLive): void
 }

@@ -129,7 +129,12 @@ export class ControleLives {
   pidsPorLive(): Map<number, string> {
     const out = new Map<number, string>()
     for (const [id, v] of this.vivas) {
-      const pid = v.pagina?.pid()
+      let pid: number | null | undefined = null
+      try {
+        pid = v.pagina?.pid()
+      } catch {
+        pid = null // página que morreu no meio: só fica fora da medição
+      }
       if (pid) out.set(pid, id)
     }
     return out
@@ -298,6 +303,15 @@ export class ControleLives {
       // RN-085: a recuperação usa a qualidade vigente, não a da primeira abertura.
       morreu: () => {
         if (this.atual(v, pagina)) this.carregar(v)
+      },
+      // Janela fechada por fora: nunca usar a página morta (o app cairia); a live abre de novo.
+      fechadaPorFora: () => {
+        if (!this.atual(v, pagina)) return
+        this.log.aviso('a página da live foi fechada por fora; abrindo de novo', {
+          plataforma: v.live.plataforma,
+        })
+        pagina.fechar()
+        this.abrirPagina(v)
       },
       qualidade: (q) => {
         if (!this.atual(v, pagina)) return

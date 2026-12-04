@@ -235,4 +235,22 @@ describe('lives', () => {
     expect(pb!.bonusProcurado).toBe(1)
     m.c.parar()
   })
+
+  it('RN-102 janela da live fechada por fora: a live abre outra página e a medição não derruba o app', () => {
+    const m = montar()
+    m.c.sincronizar([live('a')], new Set(['c1']))
+    const p = m.fab.abertas()[0]!
+    // A página morreu no meio (pid lança): a medição só a deixa de fora.
+    p.pidLanca = true
+    expect(() => m.c.pidsPorLive()).not.toThrow()
+    expect(m.c.pidsPorLive().size).toBe(0)
+    // A janela foi fechada por fora: o controle fecha a morta e abre outra.
+    p.ev.fechadaPorFora?.()
+    expect(p.fechada).toBe(true)
+    const nova = m.fab.abertas().at(-1)!
+    expect(nova).not.toBe(p)
+    expect(nova.fechada).toBe(false)
+    expect([...m.c.pidsPorLive().values()]).toEqual(['a'])
+    m.c.parar()
+  })
 })
