@@ -1,4 +1,4 @@
-import type { ResultadoChat, SorteioLido } from '../../src/main/nucleo/lives/sorteio.ts'
+import type { ResultadoChat, ResultadoSeguir, SorteioLido } from '../../src/main/nucleo/lives/sorteio.ts'
 import type {
   CanaisLocais,
   ClienteHttp,
@@ -192,8 +192,23 @@ export class PaginaLiveFalsa implements PaginaLive {
   mensagens: string[] = []
   chat: ResultadoChat = 'enviado'
   async enviarNoChat(texto: string): Promise<ResultadoChat> {
-    if (this.chat === 'enviado') this.mensagens.push(texto)
+    if (this.chat === 'enviado') {
+      this.mensagens.push(texto)
+      this.passos.push(texto)
+    }
     return this.chat
+  }
+  /** RN-103: a conta segue o canal? `seguidas` = quantas vezes o HDeck clicou em seguir. */
+  segue = true
+  seguidas = 0
+  /** Ordem do que o HDeck fez no chat ("seguir", "!sorteio"), para conferir que seguir vem antes. */
+  passos: string[] = []
+  async seguirCanal(): Promise<ResultadoSeguir> {
+    if (this.segue) return 'ja_segue'
+    this.seguidas++
+    this.segue = true
+    this.passos.push('seguir')
+    return 'seguiu'
   }
   async lerEstado(): Promise<EstadoLidoLive> {
     this.leituras++

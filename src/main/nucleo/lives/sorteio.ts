@@ -17,6 +17,9 @@ export type SorteioLido = {
 /** Resultado de mandar uma mensagem no chat da live. */
 export type ResultadoChat = 'enviado' | 'sem_chat' | 'nao_enviou' | 'sem_pagina'
 
+/** Resultado de seguir o canal da live antes de escrever no chat. */
+export type ResultadoSeguir = 'ja_segue' | 'seguiu' | 'nao_seguiu' | 'sem_botao' | 'sem_pagina'
+
 /** A live usada para entrar no sorteio, e como ela estava antes (para deixar igual depois). */
 export type LiveDoSorteio = { liveId: string; existia: boolean; ligadaAntes: boolean }
 
@@ -31,6 +34,8 @@ export type PortasSorteio = {
   abrirLive(contaId: string, url: string): LiveDoSorteio | null
   estadoLive(liveId: string): EstadoLive
   enviarNoChat(liveId: string, texto: string): Promise<ResultadoChat>
+  /** Segue o canal da live se ainda não segue (o chat só aceita mensagem de seguidor). */
+  seguirCanal(liveId: string): Promise<ResultadoSeguir>
   /** Devolve a live ao que era: desliga se estava desligada; remove se foi criada para o sorteio. */
   devolverLive(live: LiveDoSorteio): void
   /** O sorteio entrou ou não deu certo (histórico e registro). */
@@ -45,6 +50,8 @@ const ESPERA_LINK_MS = 6_000
 /** Tempo para a live abrir e começar a tocar antes de mandar a mensagem. */
 export const ESPERA_LIVE_MS = 90_000
 const CONFERIR_LIVE_MS = 5_000
+/** Depois de seguir, alguns segundos antes de escrever no chat (a plataforma libera o chat para o seguidor). */
+export const ESPERA_APOS_SEGUIR_MS = 5_000
 /** Depois da mensagem, o jogo leva de 30 s a 1 min para mostrar "você está participando". */
 export const CONFIRMAR_ATE_MS = 180_000
 const CONFIRMAR_A_CADA_MS = 15_000
@@ -203,6 +210,13 @@ export class SorteiosAutomaticos {
       espera += CONFERIR_LIVE_MS
     }
     if (!this.vale(contaId)) return 'parado'
+    // O chat só aceita mensagem de quem segue o canal: segue antes (se ainda não segue) e espera um pouco.
+    const seguiu = await this.p.seguirCanal(live.liveId).catch((): ResultadoSeguir => 'nao_seguiu')
+    if (seguiu !== 'ja_segue') this.log.info('seguir o canal do sorteio', { resultado: seguiu })
+    if (seguiu === 'seguiu') {
+      await this.esperar(ESPERA_APOS_SEGUIR_MS)
+      if (!this.vale(contaId)) return 'parado'
+    }
     let enviou = await this.enviar(live.liveId)
     if (enviou === 'sem_chat') return 'sem_chat'
     let passou = 0

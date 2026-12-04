@@ -14,7 +14,7 @@ import type {
   TextoVigiado,
 } from '@shared/tipos/dominio.ts'
 import type { QualidadeLive } from './lives/qualidade.ts'
-import type { ResultadoChat, SorteioLido } from './lives/sorteio.ts'
+import type { ResultadoChat, ResultadoSeguir, SorteioLido } from './lives/sorteio.ts'
 
 export type Cancelar = () => void
 
@@ -115,6 +115,8 @@ export interface PaginaLive {
   resgatarBonus(): Promise<boolean>
   /** RN-103: escreve o texto no chat da live e envia. */
   enviarNoChat(texto: string): Promise<ResultadoChat>
+  /** RN-103: segue o canal da live se ainda não segue. */
+  seguirCanal(): Promise<ResultadoSeguir>
   mostrar(somLigado: boolean): void
   esconder(): void
   definirEconomico(ligado: boolean): void

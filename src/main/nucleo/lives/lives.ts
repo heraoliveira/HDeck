@@ -2,7 +2,7 @@ import type { Config } from '@shared/config/esquema.ts'
 import type { EstadoLive, Live } from '@shared/tipos/dominio.ts'
 import type { Cancelar, EstadoLidoLive, FabricaLives, Log, PaginaLive, Relogio } from '../portas.ts'
 import type { QualidadeLive } from './qualidade.ts'
-import type { ResultadoChat } from './sorteio.ts'
+import type { ResultadoChat, ResultadoSeguir } from './sorteio.ts'
 
 export type AvisosLive = {
   encerrou(live: Live): void
@@ -224,6 +224,13 @@ export class ControleLives {
     const pagina = this.vivas.get(liveId)?.pagina
     if (!pagina) return 'sem_pagina'
     return pagina.enviarNoChat(texto)
+  }
+
+  /** RN-103: segue o canal de uma live aberta, se ainda não segue (antes do "!sorteio"). */
+  async seguirCanal(liveId: string): Promise<ResultadoSeguir> {
+    const pagina = this.vivas.get(liveId)?.pagina
+    if (!pagina) return 'sem_pagina'
+    return pagina.seguirCanal()
   }
 
   /** Recarrega as lives da conta (ex.: depois do login, RN-081), com a qualidade vigente (RN-085). */

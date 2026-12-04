@@ -17,6 +17,18 @@ const seletoresPlataforma = z.object({
   pedeLogin: z.string(),
   /** RN-103: o campo de mensagem do chat e o botão de enviar. */
   chat: z.object({ campo: z.string().min(1), enviar: z.string().min(1) }).optional(),
+  /**
+   * RN-103: o botão de seguir o canal (o chat só aceita mensagem de quem segue). `botao`/`seguindo` são
+   * seletores; `texto`/`textoSeguindo` acham o botão pelo texto quando o seletor muda (minúsculas).
+   */
+  seguir: z
+    .object({
+      botao: z.string().min(1),
+      seguindo: z.string().min(1),
+      texto: z.string().min(1),
+      textoSeguindo: z.string().min(1),
+    })
+    .optional(),
   /** RN-090: botão de resgatar o bônus do chat. Só a Twitch tem; a Kick não tem esse botão. */
   bonus: z.string().optional(),
   /** RN-096: sinais de ao vivo aqui dentro (barra lateral, recomendados da tela offline) são de outros canais. */

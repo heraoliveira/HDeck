@@ -38,6 +38,33 @@ export function scriptClicarSorteio(s: SeletoresSorteio, indice: number): string
 }
 
 /**
+ * RN-103: segue o canal, se ainda não segue (o chat só aceita mensagem de quem segue). Só olha a área
+ * principal da página (fora de barra lateral e recomendados). Clica em "Seguir" e confere 2 s depois.
+ * Devolve 'ja_segue', 'seguiu', 'nao_seguiu' (clicou e não mudou) ou 'sem_botao' (não achou nenhum dos dois).
+ */
+export function scriptSeguirCanal(s: {
+  botao: string
+  seguindo: string
+  texto: string
+  textoSeguindo: string
+}): string {
+  return `new Promise((resolve) => {
+    const s = ${json(s)};
+    const fora = 'nav, aside, [data-a-target^="side-nav"], .side-nav, [data-testid^="sidebar"]';
+    const visivel = (e) => !e.closest(fora) && e.getClientRects().length > 0 && !e.disabled;
+    const q = (x) => { try { return [...document.querySelectorAll(x)].filter(visivel) } catch { return [] } };
+    const porTexto = (re) => [...document.querySelectorAll('button')].filter((b) => visivel(b) &&
+      new RegExp(re, 'i').test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+    const segue = () => q(s.seguindo).length > 0 || porTexto(s.textoSeguindo).length > 0;
+    if (segue()) return resolve('ja_segue');
+    const b = q(s.botao)[0] || porTexto(s.texto)[0];
+    if (!b) return resolve('sem_botao');
+    b.click();
+    setTimeout(() => resolve(segue() ? 'seguiu' : 'nao_seguiu'), 2000);
+  })`
+}
+
+/**
  * Escreve o texto no chat e envia. O chat da Twitch e da Kick é um editor que só aceita texto "colado" ou
  * digitado (um valor gravado direto ele ignora), então o texto entra como uma colagem; depois clica em
  * enviar (ou Enter, se o botão não estiver lá). Confere 1,5 s depois se o campo esvaziou (= enviou).

@@ -301,6 +301,7 @@ export class Motor {
         abrirLive: (id, url) => this.abrirLiveDoSorteio(id, url),
         estadoLive: (liveId) => this.controleLives.estado(liveId),
         enviarNoChat: (liveId, texto) => this.controleLives.enviarNoChat(liveId, texto),
+        seguirCanal: (liveId) => this.controleLives.seguirCanal(liveId),
         devolverLive: (l) => this.devolverLiveDoSorteio(l),
         concluiu: (id, nome, plataforma, certo, motivo) => {
           d.log.info(certo ? 'entrou no sorteio da live' : 'não entrou no sorteio da live', {

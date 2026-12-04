@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIRMAR_ATE_MS,
+  ESPERA_APOS_SEGUIR_MS,
   linkPeloNome,
   REPETIR_APOS_MS,
   type SorteioLido,
@@ -207,5 +208,34 @@ describe('RN-103 sorteio automático das lives', () => {
     expect(m.armazem.listarLives().filter((l) => l.contaId === a.id)).toHaveLength(1)
     m.motor.encerrar()
     expect(m.armazem.listarLives().filter((l) => l.contaId === a.id)).toEqual([])
+  })
+
+  it('RN-103 conta que não segue o canal: segue primeiro, espera alguns segundos e só então manda !sorteio', async () => {
+    const { m, a, jogo } = montar()
+    jogo.sorteios = [sorteio()]
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(2 * S)
+    const live = m.armazem.listarLives().find((l) => l.contaId === a.id)!
+    const pagina = m.lives.ultimaDe(live.id)!
+    pagina.segue = false
+    pagina.ev.carregou('https://kick.com/rushbrr')
+    await m.relogio.avancarAsync(5 * S + 1)
+    expect(pagina.seguidas).toBe(1)
+    expect(pagina.mensagens).toEqual([])
+    await m.relogio.avancarAsync(ESPERA_APOS_SEGUIR_MS)
+    expect(pagina.passos).toEqual(['seguir', '!sorteio'])
+  })
+
+  it('RN-103 conta que já segue o canal não clica em seguir', async () => {
+    const { m, a, jogo } = montar()
+    jogo.sorteios = [sorteio()]
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(2 * S)
+    const live = m.armazem.listarLives().find((l) => l.contaId === a.id)!
+    const pagina = m.lives.ultimaDe(live.id)!
+    pagina.ev.carregou('https://kick.com/rushbrr')
+    await m.relogio.avancarAsync(6 * S)
+    expect(pagina.seguidas).toBe(0)
+    expect(pagina.mensagens).toEqual(['!sorteio'])
   })
 })
