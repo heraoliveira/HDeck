@@ -97,8 +97,10 @@ export class CapturaPlaylist {
     }
   }
 
-  private readonly mensagem = (_e: unknown, metodo: string, p: Mensagem, sessionId?: string) => {
+  private readonly mensagem = (_e: unknown, metodo: string, p: Mensagem, sessao?: string) => {
     if (!this.ligada) return
+    // A página principal chega com sessão vazia, e o Electron recusa comandos com sessão vazia.
+    const sessionId = sessao || undefined
     if (metodo === 'Target.attachedToTarget' && p.sessionId) {
       void this.preparar(p.sessionId)
       return
