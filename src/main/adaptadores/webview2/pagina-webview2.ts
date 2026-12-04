@@ -452,7 +452,13 @@ export class FabricaPaginasWebView2 implements FabricaPaginas {
    */
   async medir(pidsElectron: number[]): Promise<Metrica[]> {
     type P = { pid: number; tipo: string; ramMb: number; cpuPct: number; conta?: string; principal?: boolean }
-    const r = await this.d.motor.pedir<{ processos: P[] }>('metricas', { pids: pidsElectron }, 8000)
+    const r = await this.d.motor.pedir<{ processos: P[]; falhas?: string[] }>(
+      'metricas',
+      { pids: pidsElectron },
+      8000,
+    )
+    // Parte da medição falhou (ex.: navegador que saiu): o resto vale; registra no máximo a cada 10 min.
+    if (r.falhas?.length) this.avisarMedicao('parte da medição falhou', r.falhas[0] ?? '')
     // O processo da página principal de cada conta (o motor também avisa pelo evento "pid").
     for (const p of r.processos) if (p.conta && p.principal) this.paginas.get(p.conta)?.conhecerPid(p.pid)
     return r.processos.map((p) => {
@@ -461,6 +467,16 @@ export class FabricaPaginasWebView2 implements FabricaPaginas {
       const parte = p.tipo === 'Electron' ? 'interface' : p.tipo === 'Gpu' ? 'gpuContas' : 'baseContas'
       return { pid: dona ?? p.pid, ramMb: p.ramMb, cpuPct: p.cpuPct, parte } as const
     })
+  }
+
+  private medicaoAvisadaEm = 0
+
+  /** Registro das falhas de medição sem encher o log (a medição roda a cada 2 s). */
+  avisarMedicao(texto: string, erro: string): void {
+    const agora = Date.now()
+    if (agora - this.medicaoAvisadaEm < 10 * 60_000) return
+    this.medicaoAvisadaEm = agora
+    this.d.log.aviso(texto, { erro })
   }
 
   /** Tira o teclado da página de uma conta e devolve à janela do HDeck (campos da interface voltam a aceitar texto). */

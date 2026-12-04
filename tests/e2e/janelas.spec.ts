@@ -319,6 +319,41 @@ test('RN-080 RN-085 RN-093 a live aberta na janela de lives usa a mesma qualidad
           .catch(() => 0)
       })
     await expect.poll(alturaNaJanela, { timeout: 60_000 }).toBe(360)
+
+test('RN-045 RN-020 RN-102 desligar a conta acelerada (com lives que continuam) não tira o consumo das outras contas', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c1, c2] = await criarContas(a, 2)
+    await esperarEstado(a, c1!, ['ativa', 'economica', 'escondida'])
+    // A conta 2 vai para o navegador acelerado (a única nele) e tem uma live que continua sem o jogo.
+    await a.app.evaluate((_e, id) => {
+      const m = (globalThis as H).hdeckTeste.motor
+      m.editarConta(id, { aceleracaoHardware: true, livesSemJogo: true })
+      m.adicionarLive(id, 'twitch', 'canaltres')
+      m.desligarConta(id)
+      m.ligarConta(id)
+    }, c2!)
+    await esperarEstado(a, c2!, ['ativa', 'economica', 'escondida'])
+    const ram = (id: string) =>
+      a.app.evaluate(async (_e, conta) => {
+        const h = (globalThis as H).hdeckTeste
+        const ms = await h.fabrica.medir([])
+        return ms.length > 0 && h.motor.coletarMetricas().porConta?.[conta]?.ramMb
+      }, id)
+    await expect.poll(() => ram(c1!), { timeout: 30_000 }).toBeGreaterThan(0)
+    // Desliga a conta acelerada: o navegador dela sai; a medição das outras continua.
+    await a.app.evaluate((_e, id) => (globalThis as H).hdeckTeste.motor.desligarConta(id), c2!)
+    await new Promise((r) => setTimeout(r, 5000))
+    const medida = await a.app.evaluate(async () => {
+      try {
+        return { ok: true, n: (await (globalThis as H).hdeckTeste.fabrica.medir([])).length }
+      } catch (e) {
+        return { ok: false, erro: String(e) }
+      }
+    })
+    expect(medida).toMatchObject({ ok: true })
+    await expect.poll(() => ram(c1!), { timeout: 30_000 }).toBeGreaterThan(0)
   } finally {
     await a.fechar()
   }
