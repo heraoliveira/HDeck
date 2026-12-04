@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Lives: a live aberta na janela de lives (ou no "Mostrar") usa a mesma qualidade mostrada na lista; se o player abrir noutra, o HDeck corrige com uma recarga.
 - Consumo das contas: a medição de RAM e CPU não cai inteira quando um navegador das contas sai ou uma página fecha no meio; falhas da medição e contas ligadas sem consumo passam a ficar no registro.
 - Corrigido: desligar uma conta com "Lives continuam com o jogo desligado" fazia o HDeck cair e reabrir em ciclo (a limpeza de janelas escondidas fechava as lives que deviam ficar, e a medição seguinte tocava na janela fechada).
 - Lives: a qualidade ao lado do nome é a real do vídeo (ex.: mostra 360p se o player subiu sozinho) e, se ficar fora da escolhida por uns 2 min, o HDeck aplica a menor de novo (no máximo a cada 10 min).

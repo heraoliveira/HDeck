@@ -449,6 +449,7 @@ async function iniciar(): Promise<void> {
   )
   const liveNaJanela = new LiveNaJanela()
   livesFab.naJanela = liveNaJanela
+  liveNaJanela.aoAbrir = (liveId, wc) => livesFab.vistaAberta(liveId, wc)
   motor = new Motor({
     relogio: relogioReal,
     armazem,
