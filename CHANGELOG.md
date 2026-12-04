@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Lives: o player recebe só a qualidade escolhida (ex.: só o 160p), na live escondida, no painel da janela de lives e no "Mostrar"; ele não consegue mais subir sozinho para 360p ou outra.
 - Lives: uma live que acabou e ficava aberta (a página do canal tocava a live de outro canal, ou não mostrava a marca de offline) é fechada como encerrada em até 3 min; o registro passa a dizer o canal e o que a página mostrou.
 - Lives: a live aberta na janela de lives (ou no "Mostrar") usa a mesma qualidade mostrada na lista; se o player abrir noutra, o HDeck corrige com uma recarga.
 - Consumo das contas: a medição de RAM e CPU não cai inteira quando um navegador das contas sai, para de responder ou uma página fecha no meio; falhas da medição e contas ligadas sem consumo passam a ficar no registro.

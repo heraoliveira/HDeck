@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   escolherVariante,
+  filtrarPlaylistMestre,
   LEITURAS_FORA_DA_ESCOLHA,
   lerPlaylistMestre,
   REAPLICAR_A_CADA_MS,
@@ -187,5 +188,46 @@ describe('lives: vigia da qualidade (RN-094)', () => {
     ler(720)
     expect(ler(160)).toEqual({ emUso: null, reaplicar: false })
     expect(ler(720)).toEqual({ emUso: '720p', reaplicar: false })
+  })
+
+  describe('RN-093 playlist só com a escolhida', () => {
+    const twitch = playlistTwitch([
+      ['chunked', 1080, 60, 6000000],
+      ['720p60', 720, 60, 3000000],
+      ['480p30', 480, 30, 1400000],
+      ['360p30', 360, 30, 700000],
+      ['160p30', 160, 30, 230000],
+    ])
+
+    it('RN-093 o player da Twitch recebe só a menor variante (sem as outras nem o áudio)', () => {
+      const f = filtrarPlaylistMestre(twitch, 'minima')
+      expect(f).not.toBeNull()
+      expect(grupos(lerPlaylistMestre(f ?? ''))).toEqual(['160p30'])
+      expect(f).toContain('#EXT-X-TWITCH-INFO')
+      expect(f).toContain('GROUP-ID="160p30"')
+      expect(f).not.toContain('GROUP-ID="360p30"')
+      expect(f).not.toContain('audio_only')
+      expect(f).not.toContain('playlist/360p30.m3u8')
+      expect(f).toContain('https://video-weaver.exemplo/v1/playlist/160p30.m3u8')
+    })
+
+    it('RN-095 qualidade manual: fica só a maior que não passa da escolhida', () => {
+      expect(grupos(lerPlaylistMestre(filtrarPlaylistMestre(twitch, '480p') ?? ''))).toEqual(['480p30'])
+    })
+
+    it('RN-093 Kick (IVS, sem VIDEO=) recebe só a menor; endereços relativos ficam certos', () => {
+      const f = filtrarPlaylistMestre(playlistKick, 'minima') ?? ''
+      expect(grupos(lerPlaylistMestre(f))).toEqual(['360p30'])
+      expect(f.split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['360p30/index.m3u8'])
+    })
+
+    it('RN-093 Automática, playlist de mídia ou só a escolhida: nada muda', () => {
+      expect(filtrarPlaylistMestre(twitch, 'auto')).toBeNull()
+      expect(
+        filtrarPlaylistMestre('#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nseg1.ts', 'minima'),
+      ).toBeNull()
+      const so = filtrarPlaylistMestre(twitch, 'minima') ?? ''
+      expect(filtrarPlaylistMestre(so, 'minima')).toBeNull()
+    })
   })
 })

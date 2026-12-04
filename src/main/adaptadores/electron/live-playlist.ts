@@ -1,34 +1,41 @@
 import type { WebContents } from 'electron'
 import type { Log } from '../../nucleo/portas.ts'
 
-/** Playlists de mídia já vistas (sem a query): não vale a pena ler o corpo delas de novo. */
+/** Playlists de mídia já vistas (sem a query): seguem direto, sem ler o corpo. */
 const MAX_MIDIAS = 64
 
-const ehPlaylist = (url: string, mime: string) => /mpegurl/i.test(mime) || /\.m3u8(\?|$)/i.test(url)
+type Cabecalho = { name: string; value: string }
 
 type Mensagem = {
   sessionId?: string
   requestId?: string
-  response?: { url: string; mimeType: string }
+  request?: { url: string }
+  responseStatusCode?: number
+  responseHeaders?: Cabecalho[]
 }
 
+/** Cabeçalhos que deixam de valer quando o corpo muda (o Chromium recalcula o tamanho). */
+const SEM_VALOR_NO_CORPO_NOVO = new Set(['content-length', 'content-encoding', 'transfer-encoding'])
+
 /**
- * RN-093: descobre as qualidades que a transmissão oferece lendo a playlist HLS mestre que o
- * próprio player baixou (Twitch e Kick usam HLS). Usa o protocolo de depuração do Chromium só pelo
- * processo principal, sem nada na página: não clica, não baixa nada a mais, não muda o player.
- * Os players baixam a playlist num Worker, então os workers (e iframes de outro site) também são ouvidos.
- * O buffer do Network fica pequeno (os segmentos de vídeo não são guardados) e tudo é desligado
- * assim que a qualidade é confirmada.
+ * RN-093: as qualidades que a transmissão oferece vêm da playlist HLS mestre que o próprio player
+ * baixa (Twitch e Kick usam HLS). O protocolo de depuração do Chromium, só pelo processo principal e
+ * sem nada na página, segura cada resposta .m3u8 por um instante:
+ * - a mestre é lida (`aoAchar`) e, se `filtrar` devolver outra, o player recebe só a variante
+ *   escolhida, então não tem outra qualidade para usar (nem a automática dele);
+ * - as de mídia seguem como vieram (o corpo delas só é olhado uma vez por endereço).
+ * Os players baixam a playlist num Worker, então os workers (e iframes de outro site) também são
+ * ouvidos. Nada é baixado a mais e nenhum outro pedido é tocado.
  */
 export class CapturaPlaylist {
   private ligada = false
-  private readonly pedidos = new Map<string, string>()
   private readonly midias = new Set<string>()
 
   constructor(
     private readonly wc: WebContents,
     private readonly aoAchar: (texto: string) => void,
     private readonly log: Log,
+    private readonly filtrar: (texto: string) => string | null = () => null,
   ) {}
 
   ativa(): boolean {
@@ -53,12 +60,12 @@ export class CapturaPlaylist {
   desligar(): void {
     if (!this.ligada) return
     this.ligada = false
-    this.pedidos.clear()
     if (this.wc.isDestroyed()) return
     const d = this.wc.debugger
     d.removeListener('message', this.mensagem)
     d.removeListener('detach', this.soltou)
     try {
+      // Soltar o depurador libera qualquer resposta ainda segura.
       if (d.isAttached()) d.detach()
     } catch {
       // Já solto (página fechada ou processo caído).
@@ -67,17 +74,15 @@ export class CapturaPlaylist {
 
   private readonly soltou = () => {
     this.ligada = false
-    this.pedidos.clear()
     if (!this.wc.isDestroyed()) this.wc.debugger.removeListener('message', this.mensagem)
   }
 
   private async preparar(sessionId: string | undefined): Promise<void> {
     const d = this.wc.debugger
     try {
-      // Buffers pequenos: o corpo de uma playlist cabe; segmentos de vídeo não ficam na memória.
       await d.sendCommand(
-        'Network.enable',
-        { maxTotalBufferSize: 1_000_000, maxResourceBufferSize: 200_000 },
+        'Fetch.enable',
+        { patterns: [{ urlPattern: '*.m3u8*', requestStage: 'Response' }] },
         sessionId,
       )
       await d.sendCommand(
@@ -92,43 +97,55 @@ export class CapturaPlaylist {
     }
   }
 
-  private readonly mensagem = (_e: unknown, metodo: string, p: Mensagem, sessionId?: string) => {
+  private readonly mensagem = (_e: unknown, metodo: string, p: Mensagem, sessao?: string) => {
     if (!this.ligada) return
+    // A página principal chega com sessão vazia, e o Electron recusa comandos com sessão vazia.
+    const sessionId = sessao || undefined
     if (metodo === 'Target.attachedToTarget' && p.sessionId) {
       void this.preparar(p.sessionId)
       return
     }
-    const chave = `${sessionId ?? ''}|${p.requestId ?? ''}`
-    if (metodo === 'Network.responseReceived' && p.response) {
-      if (!ehPlaylist(p.response.url, p.response.mimeType)) return
-      const base = p.response.url.split('?')[0] ?? p.response.url
-      if (!this.midias.has(base)) this.pedidos.set(chave, base)
-      return
-    }
-    if (metodo === 'Network.loadingFinished' || metodo === 'Network.loadingFailed') {
-      const base = this.pedidos.get(chave)
-      if (base === undefined) return
-      this.pedidos.delete(chave)
-      if (metodo === 'Network.loadingFinished' && p.requestId)
-        void this.lerCorpo(p.requestId, base, sessionId)
-    }
+    if (metodo === 'Fetch.requestPaused' && p.requestId) void this.resposta(p, p.requestId, sessionId)
   }
 
-  private async lerCorpo(requestId: string, base: string, sessionId: string | undefined): Promise<void> {
+  private seguir(requestId: string, sessionId: string | undefined): Promise<unknown> {
+    return this.wc.debugger.sendCommand('Fetch.continueRequest', { requestId }, sessionId).catch(() => {})
+  }
+
+  private async resposta(p: Mensagem, requestId: string, sessionId: string | undefined): Promise<void> {
+    const url = p.request?.url ?? ''
+    const base = url.split('?')[0] ?? url
+    const status = p.responseStatusCode ?? 0
+    if (this.midias.has(base) || status < 200 || status >= 300) return void this.seguir(requestId, sessionId)
     try {
-      const r = (await this.wc.debugger.sendCommand('Network.getResponseBody', { requestId }, sessionId)) as {
+      const r = (await this.wc.debugger.sendCommand('Fetch.getResponseBody', { requestId }, sessionId)) as {
         body: string
         base64Encoded: boolean
       }
       const texto = r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body
-      if (texto.includes('#EXT-X-STREAM-INF')) {
-        if (this.ligada) this.aoAchar(texto)
-        return
+      if (!texto.includes('#EXT-X-STREAM-INF')) {
+        if (this.midias.size >= MAX_MIDIAS) this.midias.clear()
+        this.midias.add(base)
+        return void this.seguir(requestId, sessionId)
       }
-      if (this.midias.size >= MAX_MIDIAS) this.midias.clear()
-      this.midias.add(base)
+      this.aoAchar(texto)
+      const filtrada = this.filtrar(texto)
+      if (filtrada === null) return void this.seguir(requestId, sessionId)
+      await this.wc.debugger.sendCommand(
+        'Fetch.fulfillRequest',
+        {
+          requestId,
+          responseCode: status,
+          responseHeaders: (p.responseHeaders ?? []).filter(
+            (h) => !SEM_VALOR_NO_CORPO_NOVO.has(h.name.toLowerCase()),
+          ),
+          body: Buffer.from(filtrada, 'utf8').toString('base64'),
+        },
+        sessionId,
+      )
     } catch {
-      // Corpo descartado do buffer ou alvo fechado: a próxima playlist mestre resolve.
+      // Alvo fechou ou o corpo não veio: a resposta segue como estava.
+      await this.seguir(requestId, sessionId)
     }
   }
 }

@@ -218,9 +218,10 @@ test('RN-094 sem playlist de qualidades nada é forçado e não há recarga em c
         }
       })
     await expect.poll(pagina).not.toBeNull()
-    // Passado o prazo de 45 s, a captura é desligada e o localStorage do player ficou intocado.
-    await expect.poll(async () => (await pagina())?.depurando, { timeout: 70_000 }).toBe(false)
-    expect((await pagina())?.preferencia).toBeNull()
+    // Passado o prazo de 45 s sem playlist, nada foi gravado no player. A captura continua ligada (RN-098)
+    // para a playlist que chegar depois também vir só com a escolhida.
+    await new Promise((r) => setTimeout(r, 50_000))
+    expect(await pagina()).toEqual({ preferencia: null, depurando: true })
     const antes = a.servidor.estado.lives.semhls!.assistidoSeg
     await expect
       .poll(() => a.servidor.estado.lives.semhls!.assistidoSeg - antes, { timeout: 20_000 })
