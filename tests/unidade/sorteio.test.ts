@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIRMAR_ATE_MS,
+  canalDoCartao,
   ESPERA_APOS_SEGUIR_MS,
   linkPeloNome,
   REPETIR_APOS_MS,
@@ -111,15 +112,15 @@ describe('RN-103 sorteio automático das lives', () => {
     expect(m.lives.ultimaDe(desligada.valor.id)!.fechada).toBe(true)
   })
 
-  it('RN-103 sem link do clique em 6 s, o link sai do nome do canal (Kick troca "_" por "-")', async () => {
+  it('RN-103 sem link do clique em 6 s, o link sai do nome do canal (o "_" fica, como no endereço da Kick)', async () => {
     const { m, a, jogo } = montar()
     jogo.aoClicarSorteio = null
-    jogo.sorteios = [sorteio({ nome: 'Yohan_Cuber' })]
+    jogo.sorteios = [sorteio({ nome: 'Sorteio na live de Aninha_gameplay_trynda' })]
     await m.motor.varrerSorteios()
     await m.relogio.avancarAsync(7 * S)
     expect(m.armazem.listarLives().find((l) => l.contaId === a.id)).toMatchObject({
       plataforma: 'kick',
-      canal: 'yohan-cuber',
+      canal: 'aninha_gameplay_trynda',
     })
     expect(linkPeloNome('twitch', 'Fulano_X')).toBe('https://www.twitch.tv/fulano_x')
     expect(linkPeloNome('kick', 'nome com espaço')).toBeNull()
@@ -237,5 +238,32 @@ describe('RN-103 sorteio automático das lives', () => {
     await m.relogio.avancarAsync(6 * S)
     expect(pagina.seguidas).toBe(0)
     expect(pagina.mensagens).toEqual(['!sorteio'])
+  })
+
+  it('RN-103 o canal sai da frase do cartão (um sorteio só mostra "Sorteio na live de X")', () => {
+    expect(canalDoCartao('Sorteio na live de Aninha_gameplay_trynda')).toBe('Aninha_gameplay_trynda')
+    expect(canalDoCartao('Giveaway on the live of xKirara')).toBe('xKirara')
+    expect(canalDoCartao('  RushBrr ')).toBe('RushBrr')
+  })
+
+  it('RN-103 o cartão que muda de "Sorteio na live de X" para "X" (outro sorteio apareceu) continua sendo o mesmo sorteio', async () => {
+    const { m, a, jogo } = montar()
+    jogo.sorteios = [sorteio({ nome: 'Sorteio na live de RushBrr' })]
+    // O jogo abre a live pelo canal (não pela frase do cartão).
+    jogo.aoClicarSorteio = () => m.motor.linkDoSorteio(a.id, 'https://kick.com/rushbrr')
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(2 * S)
+    const live = m.armazem.listarLives().find((l) => l.contaId === a.id)!
+    expect(live.canal).toBe('rushbrr')
+    const pagina = m.lives.ultimaDe(live.id)!
+    pagina.ev.carregou('https://kick.com/rushbrr')
+    await m.relogio.avancarAsync(6 * S)
+    expect(pagina.mensagens).toEqual(['!sorteio'])
+    // Outro sorteio apareceu: o cartão agora mostra só o nome, e o jogo confirma a participação.
+    jogo.sorteios = [sorteio({ participando: true }), sorteio({ indice: 1, nome: 'xKirara' })]
+    await m.relogio.avancarAsync(16 * S)
+    expect(m.armazem.listarAvisos(50).map((x) => x.mensagem)).toContain(
+      'Aurelion entrou no sorteio da live de RushBrr.',
+    )
   })
 })

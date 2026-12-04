@@ -601,3 +601,44 @@ describe('lives: seguir o canal antes do sorteio (RN-103)', () => {
     })
   }, 15_000)
 })
+
+const { scriptEnviarChat } = await import('../../src/main/adaptadores/electron/scripts-sorteio.ts')
+
+describe('lives: "!sorteio" no chat (RN-103)', () => {
+  const chat = seletoresDasLives().kick.chat!
+  /** Editor da Kick: a colagem só aparece no campo um instante depois; o botão envia e esvazia o campo. */
+  const enviar = async (aoColar: (campo: HTMLElement, texto: string) => void) => {
+    document.body.innerHTML = `<div data-testid="chat-input" contenteditable="true"></div><button id="send-message-button">Chat</button>`
+    const campo = document.querySelector<HTMLElement>('[data-testid="chat-input"]')!
+    const enviados: string[] = []
+    campo.addEventListener('paste', (e) => {
+      const texto = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? ''
+      aoColar(campo, texto)
+    })
+    document.querySelector('#send-message-button')!.addEventListener('click', () => {
+      enviados.push(campo.textContent ?? '')
+      campo.textContent = ''
+    })
+    const r = await (new Function(`return ${scriptEnviarChat(chat, '!sorteio')}`)() as Promise<string>)
+    document.body.innerHTML = ''
+    return { r, enviados }
+  }
+
+  it('RN-103 colagem que aparece com atraso: envia "!sorteio" uma vez só (antes saía "!sorteio!sorteio")', async () => {
+    expect(
+      await enviar((campo, texto) => {
+        setTimeout(() => {
+          campo.textContent = texto
+        }, 150)
+      }),
+    ).toEqual({ r: 'enviado', enviados: ['!sorteio'] })
+  }, 10_000)
+
+  it('RN-103 campo com outra coisa que não "!sorteio" exato: não envia', async () => {
+    expect(
+      await enviar((campo, texto) => {
+        campo.textContent = texto + texto
+      }),
+    ).toEqual({ r: 'nao_enviou', enviados: [] })
+  }, 10_000)
+})
