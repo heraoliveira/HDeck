@@ -190,11 +190,12 @@ export class SorteiosAutomaticos {
     // A live precisa estar tocando (página carregada, logada) para o chat existir.
     let espera = 0
     while (this.p.estadoLive(live.liveId) !== 'tocando') {
-      if (this.parado) return 'parado'
+      if (!this.vale(contaId)) return 'parado'
       if (espera >= ESPERA_LIVE_MS) return 'live_nao_abriu'
       await this.esperar(CONFERIR_LIVE_MS)
       espera += CONFERIR_LIVE_MS
     }
+    if (!this.vale(contaId)) return 'parado'
     let enviou = await this.enviar(live.liveId)
     if (enviou === 'sem_chat') return 'sem_chat'
     let passou = 0
@@ -202,7 +203,7 @@ export class SorteiosAutomaticos {
     while (passou < CONFIRMAR_ATE_MS) {
       await this.esperar(CONFIRMAR_A_CADA_MS)
       passou += CONFIRMAR_A_CADA_MS
-      if (this.parado) return 'parado'
+      if (!this.vale(contaId)) return 'parado'
       const agora = await this.p.lerSorteios(contaId).catch(() => null)
       const este = agora?.find(
         (x) => x.plataforma === s.plataforma && chave(contaId, x) === chave(contaId, s),
@@ -210,12 +211,17 @@ export class SorteiosAutomaticos {
       if (este?.participando) return 'confirmado'
       // Sumiu do painel: o sorteio acabou.
       if (agora && !este) return 'nao_confirmou'
-      if (!reenviou && (passou >= REENVIAR_APOS_MS || enviou !== 'enviado')) {
+      if (!reenviou && (passou >= REENVIAR_APOS_MS || enviou !== 'enviado') && this.vale(contaId)) {
         reenviou = true
         enviou = await this.enviar(live.liveId)
       }
     }
     return 'nao_confirmou'
+  }
+
+  /** A tentativa só segue com a opção ainda ligada, a conta rodando e o HDeck aberto. */
+  private vale(contaId: string): boolean {
+    return !this.parado && this.p.contas().includes(contaId)
   }
 
   /** A página da live pode ainda estar montando o chat: tenta algumas vezes. */

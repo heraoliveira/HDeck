@@ -145,6 +145,12 @@ export type ResultadoLigar = Resultado<{ ligadas: number }, { excessos: Excesso[
 
 const SEM_INTERNET = 'sem_internet'
 
+/** O mesmo canal: sem diferença de maiúsculas; na Kick, "_" e "-" são o mesmo endereço (RN-103). */
+function mesmoCanal(p: PlataformaLive, a: string, b: string): boolean {
+  const n = (x: string) => (p === 'kick' ? x.toLowerCase().replaceAll('_', '-') : x.toLowerCase())
+  return n(a) === n(b)
+}
+
 /**
  * Motor do HDeck: dono de toda a verdade (Seção 4.2). Liga e desliga contas, decide
  * exibição, foto, estrangulamento, recarga, avisos e lives. Não conhece o Electron.
@@ -1765,7 +1771,7 @@ export class Motor {
       (l) =>
         l.contaId === contaId &&
         l.plataforma === achado.plataforma &&
-        l.canal.toLowerCase() === achado.canal.toLowerCase(),
+        mesmoCanal(achado.plataforma, l.canal, achado.canal),
     )
     if (existente) {
       if (!existente.ligada) {
@@ -1797,7 +1803,7 @@ export class Motor {
       const canal = this.d.lives.canalDaUrl(p, url)
       if (!canal) continue
       antes = this.lives.find(
-        (l) => l.contaId === contaId && l.plataforma === p && l.canal.toLowerCase() === canal.toLowerCase(),
+        (l) => l.contaId === contaId && l.plataforma === p && mesmoCanal(p, l.canal, canal),
       )
       break
     }

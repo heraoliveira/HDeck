@@ -165,4 +165,37 @@ describe('RN-103 sorteio automático das lives', () => {
     expect(jogo.cliquesSorteio).toEqual([])
     expect(m.motor.linkDoSorteio(a.id, 'https://kick.com/rushbrr')).toBe(false)
   })
+
+  it('RN-103 desligar a opção no meio para a tentativa: nada mais é enviado e a live volta ao que era', async () => {
+    const { m, a, jogo } = montar()
+    jogo.sorteios = [sorteio()]
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(2 * S)
+    const live = m.armazem.listarLives().find((l) => l.contaId === a.id)!
+    m.lives.ultimaDe(live.id)!.ev.carregou('https://kick.com/rushbrr')
+    await m.relogio.avancarAsync(6 * S)
+    const pagina = m.lives.ultimaDe(live.id)!
+    expect(pagina.mensagens).toEqual(['!sorteio'])
+    m.motor.editarConta(a.id, { sorteioAutomatico: false })
+    await m.relogio.avancarAsync(CONFIRMAR_ATE_MS)
+    expect(pagina.mensagens).toEqual(['!sorteio'])
+    expect(m.motor.sorteiosEmAndamento()).toEqual([])
+    expect(m.armazem.listarLives().filter((l) => l.contaId === a.id)).toEqual([])
+  })
+
+  it('RN-103 na Kick, "_" e "-" são o mesmo canal: a live salva com "_" é reaproveitada', async () => {
+    const { m, a, jogo } = montar()
+    const salva = m.motor.adicionarLive(a.id, 'kick', 'yohan_cuber')
+    if (!salva.ok) throw new Error('live')
+    jogo.aoClicarSorteio = null
+    jogo.sorteios = [sorteio({ nome: 'yohan_cuber' })]
+    await m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(7 * S)
+    expect(
+      m.armazem
+        .listarLives()
+        .filter((l) => l.contaId === a.id)
+        .map((l) => l.id),
+    ).toEqual([salva.valor.id])
+  })
 })
