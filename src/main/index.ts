@@ -1041,7 +1041,11 @@ async function iniciar(): Promise<void> {
     void fabrica
       .medir(app.getAppMetrics().map((x) => x.pid))
       .then((ms) => sistema.definirMedicao(ms))
-      .catch(() => sistema.definirMedicao(null))
+      .catch((e: unknown) => {
+        // Sem a medição do motor, só o Electron (interface e lives) aparece: fica no registro.
+        fabrica.avisarMedicao('a medição de RAM e CPU falhou', String(e))
+        sistema.definirMedicao(null)
+      })
       .finally(() => {
         medindo = false
       })

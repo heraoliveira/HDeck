@@ -100,28 +100,58 @@ sealed class Metricas
                 porConta[conta] = new JsonObject { ["ramMb"] = m["ramMb"]!.DeepClone(), ["cpuPct"] = m["cpuPct"]!.DeepClone() };
             }
         }
+        var falhas = new JsonArray();
         foreach (var env in envs)
         {
             // Os ids de quadro só valem dentro de um navegador (RN-020: pode haver dois).
             var quadroDaConta = new Dictionary<uint, string>();
             foreach (var p in paginas)
-                if (p.FrameId != 0 && p.Env == env) quadroDaConta[p.FrameId] = p.Id;
-            foreach (var info in await env.GetProcessExtendedInfosAsync())
+            {
+                try
+                {
+                    if (p.FrameId != 0 && p.Env == env) quadroDaConta[p.FrameId] = p.Id;
+                }
+                catch
+                {
+                    // página fechando agora: fica fora desta medição
+                }
+            }
+            // Um navegador que saiu (ex.: o acelerado, quando a última conta dele desliga) não derruba a
+            // medição dos outros: antes, a medição inteira falhava e as contas ficavam sem consumo no painel.
+            IReadOnlyList<CoreWebView2ProcessExtendedInfo> infos;
+            try
+            {
+                infos = await env.GetProcessExtendedInfosAsync();
+            }
+            catch (Exception e)
+            {
+                falhas.Add(e.Message);
+                continue;
+            }
+            foreach (var info in infos)
             {
                 var pid = info.ProcessInfo.ProcessId;
                 if (!vistos.Add(pid)) continue;
                 var m = Medir(pid, info.ProcessInfo.Kind.ToString());
                 if (m == null) continue;
                 string? dona = null;
-                foreach (var q in info.AssociatedFrameInfos)
+                try
                 {
-                    var raiz = q;
-                    while (raiz.ParentFrameInfo != null) raiz = raiz.ParentFrameInfo;
-                    if (quadroDaConta.TryGetValue(raiz.FrameId, out var c))
+                    foreach (var q in info.AssociatedFrameInfos)
                     {
-                        dona = c;
-                        if (q.ParentFrameInfo == null) m["principal"] = true;
+                        var raiz = q;
+                        while (raiz.ParentFrameInfo != null) raiz = raiz.ParentFrameInfo;
+                        if (quadroDaConta.TryGetValue(raiz.FrameId, out var c))
+                        {
+                            dona = c;
+                            if (q.ParentFrameInfo == null) m["principal"] = true;
+                        }
                     }
+                }
+                catch (Exception e)
+                {
+                    // Quadro de uma página que acabou de fechar: o processo entra sem dona, a medição segue.
+                    falhas.Add(e.Message);
                 }
                 if (dona != null)
                 {
@@ -136,6 +166,6 @@ sealed class Metricas
         // Processos que sumiram não guardam medição velha.
         foreach (var pid in anteriores.Keys.Where(k => !vistos.Contains(k)).ToList()) anteriores.Remove(pid);
         foreach (var pid in medias.Keys.Where(k => !vistos.Contains(k)).ToList()) medias.Remove(pid);
-        return new JsonObject { ["processos"] = processos, ["porConta"] = porConta, ["nucleos"] = Environment.ProcessorCount };
+        return new JsonObject { ["processos"] = processos, ["porConta"] = porConta, ["nucleos"] = Environment.ProcessorCount, ["falhas"] = falhas };
     }
 }
