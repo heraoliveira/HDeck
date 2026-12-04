@@ -56,10 +56,10 @@ type Viva = {
   tentativas: number
   /** Leituras inconclusivas seguidas fora da conferência. */
   desconhecidas: number
-  /** Leituras inconclusivas seguidas sem nenhum vídeo ao vivo tocando (RN-096: a live acabou sem marca). */
+  /** Leituras inconclusivas seguidas com indício de offline (RN-096): marca de offline ou nenhum vídeo ao vivo. */
   semAoVivo: number
-  /** A última leitura achou um vídeo ao vivo tocando. */
-  videoAoVivo: boolean
+  /** A última leitura: o que a página mostrou (null = falhou). */
+  lido: EstadoLidoLive | null
   qualidade: QualidadeLive | null
   /** RN-090: quando o botão de bônus foi procurado pela última vez; null = ainda não nesta página. */
   bonusEm: number | null
@@ -73,8 +73,9 @@ const TENTATIVAS_CONFERIR = 3
 /** RN-096: leituras inconclusivas seguidas de uma live aberta que vão para o registro. */
 const REGISTRAR_DESCONHECIDAS = 3
 /**
- * RN-096: leituras inconclusivas seguidas (30 s cada) sem nenhum vídeo ao vivo tocando que fecham a live
- * como encerrada: a página mudou e não mostra a marca de offline, mas também não há live tocando.
+ * RN-096: leituras inconclusivas seguidas (30 s cada) com indício de offline que fecham a live como
+ * encerrada: a página mostra a marca de offline (e toca a live de outro canal) ou não toca nenhum vídeo
+ * ao vivo (a página mudou e não mostra a marca).
  */
 export const ENCERRAR_SEM_AO_VIVO = 6
 /** RN-090: de quanto em quanto tempo a live tocando procura o botão de resgatar bônus. */
@@ -239,17 +240,23 @@ export class ControleLives {
     if (!this.atual(v, pagina)) return
     if (r === 'estado_desconhecido') {
       v.desconhecidas++
-      v.semAoVivo = v.videoAoVivo ? 0 : v.semAoVivo + 1
+      const l = v.lido
+      v.semAoVivo = !l || (l.tocando && !l.offline) ? 0 : v.semAoVivo + 1
       if (v.desconhecidas === REGISTRAR_DESCONHECIDAS)
         this.log.aviso('live sem estado conhecido', {
           plataforma: v.live.plataforma,
+          canal: v.live.canal,
           leituras: v.desconhecidas,
+          lido: l,
         })
-      // Nenhum vídeo ao vivo tocando por 3 min: a live acabou, mesmo sem a marca de offline na página.
+      // Indício de offline por 3 min: a live acabou, mesmo que a página toque a live de outro canal
+      // ou não mostre a marca de offline.
       if (v.semAoVivo >= ENCERRAR_SEM_AO_VIVO && v.estado !== 'encerrada') {
-        this.log.aviso('live sem vídeo ao vivo; dada como encerrada', {
+        this.log.aviso('live sem sinal de ao vivo; dada como encerrada', {
           plataforma: v.live.plataforma,
+          canal: v.live.canal,
           leituras: v.semAoVivo,
+          lido: l,
         })
         v.desconhecidas = 0
         v.semAoVivo = 0
@@ -299,7 +306,7 @@ export class ControleLives {
       tentativas: 0,
       desconhecidas: 0,
       semAoVivo: 0,
-      videoAoVivo: false,
+      lido: null,
       qualidade: null,
       bonusEm: null,
     }
@@ -362,10 +369,10 @@ export class ControleLives {
 
   private async lerPagina(v: Viva, pagina: PaginaLive): Promise<Leitura> {
     v.lendo = true
-    v.videoAoVivo = false
+    v.lido = null
     try {
       const l = await pagina.lerEstado()
-      v.videoAoVivo = l?.tocando === true
+      v.lido = l
       return classificarLeitura(l)
     } catch (e) {
       this.log.info('falha ao ler a live', { plataforma: v.live.plataforma, erro: String(e) })

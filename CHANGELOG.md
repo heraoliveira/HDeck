@@ -2,7 +2,7 @@
 
 ## Próxima versão
 
-- Lives: uma live que acabou e cuja página não mostra a marca de offline é fechada depois de 3 min sem nenhum vídeo ao vivo tocando.
+- Lives: uma live que acabou e ficava aberta (a página do canal tocava a live de outro canal, ou não mostrava a marca de offline) é fechada como encerrada em até 3 min; o registro passa a dizer o canal e o que a página mostrou.
 - Lives: a live aberta na janela de lives (ou no "Mostrar") usa a mesma qualidade mostrada na lista; se o player abrir noutra, o HDeck corrige com uma recarga.
 - Consumo das contas: a medição de RAM e CPU não cai inteira quando um navegador das contas sai, para de responder ou uma página fecha no meio; falhas da medição e contas ligadas sem consumo passam a ficar no registro.
 - Corrigido: desligar uma conta com "Lives continuam com o jogo desligado" fazia o HDeck cair e reabrir em ciclo (a limpeza de janelas escondidas fechava as lives que deviam ficar, e a medição seguinte tocava na janela fechada).
