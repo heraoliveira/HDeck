@@ -1438,9 +1438,35 @@ export class Motor {
         estado: estadoVisivel(this.rt.get(contaId)?.estado ?? estadoInicial),
       }))
       if (linhas.length > 0) this.d.armazem.registrarMetricas(linhas)
+      this.conferirContasSemConsumo(porConta, pids, ms.length, agora)
     }
     this.otimizacao.verificarMemoria(new Map([...porConta].map(([id, m]) => [id, m.ramMb])))
     return evento
+  }
+
+  private semConsumoAvisadoEm = 0
+
+  /**
+   * RN-045: conta ligada que fica sem consumo no painel é um defeito da medição; vai para o registro
+   * (no máximo a cada 10 min) com o que falta para achar a causa: o pid da página e se ele foi medido.
+   */
+  private conferirContasSemConsumo(
+    porConta: ReadonlyMap<string, unknown>,
+    pids: ReadonlyMap<number, string>,
+    medidos: number,
+    agora: number,
+  ): void {
+    if (agora - this.semConsumoAvisadoEm < 10 * 60_000) return
+    const faltam = [...this.rt].filter(([id, rt]) => rt.estado.fase === 'rodando' && !porConta.has(id))
+    if (faltam.length === 0) return
+    this.semConsumoAvisadoEm = agora
+    this.d.log.aviso('contas ligadas sem consumo medido', {
+      contas: faltam.length,
+      ligadas: this.rt.size,
+      semPid: faltam.filter(([, rt]) => !rt.pagina.pid()).length,
+      pidsConhecidos: pids.size,
+      processosMedidos: medidos,
+    })
   }
 
   metricasAtuais(): MetricasEvento {

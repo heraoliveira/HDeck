@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { moverNaLista, posicaoAoSoltar } from '../../src/renderer/estado/arrastar.ts'
 import { montarMotor } from '../falsos/montar-motor.ts'
+import { logMudo } from '../falsos/paginas.ts'
 
 const ret = (x = 0) => ({ x, y: 0, largura: 400, altura: 300 })
 
@@ -200,5 +201,25 @@ describe('pedidos de 2026-12-03 (lives sem o jogo)', () => {
     // "Lives nas contas" desligado continua fechando tudo (RN-082).
     m.motor.alterarConfig('lives.ligadas', false)
     expect(m.lives.abertas()).toHaveLength(0)
+  })
+})
+
+describe('consumo das contas (RN-045)', () => {
+  it('RN-045 conta ligada sem consumo medido vai para o registro, no máximo a cada 10 min', () => {
+    const aviso = vi.spyOn(logMudo, 'aviso')
+    try {
+      const m = montarMotor()
+      for (const c of ligarGrupo(m, 2)) m.paginas.de(c.id).ev.carregou(c.url)
+      m.sistema.ms = []
+      const vezes = () => aviso.mock.calls.filter(([t]) => t === 'contas ligadas sem consumo medido').length
+      m.relogio.avancar(60_000)
+      m.motor.coletarMetricas()
+      expect(vezes()).toBe(1)
+      m.relogio.avancar(60_000)
+      m.motor.coletarMetricas()
+      expect(vezes()).toBe(1)
+    } finally {
+      aviso.mockRestore()
+    }
   })
 })
