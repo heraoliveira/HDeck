@@ -121,7 +121,10 @@ test('RN-081 RN-083 RN-087 RN-088 RN-089 live falsa: muda e offscreen, volta ap�
           offscreen: w.webContents.isOffscreen(),
         }
       })
-    await expect.poll(janelaLive).toMatchObject({ mudo: true, visivel: false, offscreen: true })
+    // A página da live só abre depois de o app subir e a conta abrir: no runner lento passa dos 5 s padrão.
+    await expect
+      .poll(janelaLive, { timeout: 20_000 })
+      .toMatchObject({ mudo: true, visivel: false, offscreen: true })
     expect((await janelaLive())!.url).toContain('/live/canalx')
     // Raid para outro canal → volta ao cadastrado.
     a.servidor.estado.lives.canalx = { aoVivo: true, raidPara: 'outro', assistidoSeg: 0 }
