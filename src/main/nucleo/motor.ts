@@ -196,6 +196,8 @@ export class Motor {
   private ultimasMetricas: MetricasEvento = { porConta: {}, total: { ramMb: 0, cpuPct: 0 } }
   private ultimoMinutoGravado = 0
   private emitirAgendado = false
+  /** O último estado enviado à interface (JSON), para não reenviar o mesmo. */
+  private ultimoEstadoEmitido = ''
   private limitesAvisados = new Set<string>()
 
   constructor(private readonly d: DependenciasMotor) {
@@ -280,20 +282,43 @@ export class Motor {
           const pg = this.rt.get(id)?.pagina
           return pg ? pg.lerSorteios() : null
         },
-        linkDoCartao: (id, s) => {
+        linkDoCartao: (id, s, sinal) => {
           const pg = this.rt.get(id)?.pagina
-          if (!pg) return Promise.resolve(null)
+          if (!pg || sinal.aborted) return Promise.resolve(null)
           return new Promise<string | null>((resolver) => {
-            this.linkSorteio.set(id, (url) => resolver(url))
-            r.depois(10_000, () => {
-              if (this.linkSorteio.delete(id)) resolver(null)
+            let prazo: Cancelar | null = null
+            const acabar = (url: string | null) => {
+              prazo?.()
+              sinal.removeEventListener('abort', cancelado)
+              resolver(url)
+            }
+            // Cancelado: desiste agora, mas o link que o clique ainda abrir é do sorteio e é descartado
+            // (não abre a janela de lives) até o prazo de 10 s.
+            const cancelado = () => {
+              if (this.linkSorteio.get(id) === receber) this.linkSorteio.set(id, () => {})
+              resolver(null)
+            }
+            const receber = (url: string) => acabar(url)
+            this.linkSorteio.set(id, receber)
+            prazo = r.depois(10_000, () => {
+              const atual = this.linkSorteio.get(id)
+              if (atual === receber || (atual && sinal.aborted)) this.linkSorteio.delete(id)
+              sinal.removeEventListener('abort', cancelado)
+              resolver(null)
             })
+            sinal.addEventListener('abort', cancelado, { once: true })
             void pg.clicarSorteio(s.indice).then(
               (clicou) => {
-                if (!clicou && this.linkSorteio.delete(id)) resolver(null)
+                if (!clicou && this.linkSorteio.get(id) === receber) {
+                  this.linkSorteio.delete(id)
+                  acabar(null)
+                }
               },
               () => {
-                if (this.linkSorteio.delete(id)) resolver(null)
+                if (this.linkSorteio.get(id) === receber) {
+                  this.linkSorteio.delete(id)
+                  acabar(null)
+                }
               },
             )
           })
@@ -1650,7 +1675,8 @@ export class Motor {
         }
       }
     }
-    this.emitirEstado()
+    // Sem emitirEstado aqui: o que muda nesta varredura (eventos e avisos) já avisa a interface. Antes, a
+    // varredura (a cada 5 s, com ou sem contas) mandava o estado inteiro de novo sem nada ter mudado.
   }
 
   salvarTexto(dados: Omit<TextoVigiado, 'id'> & { id?: string | undefined }): TextoVigiado {
@@ -1830,7 +1856,7 @@ export class Motor {
     return this.sorteios.emAndamento()
   }
 
-  /** RN-103: lê os sorteios na hora (testes; o normal é a cada 20 s). */
+  /** RN-103: lê os sorteios na hora (testes; o normal é na hora em que a conta passa a valer e a cada 5 min). */
   async varrerSorteios(): Promise<void> {
     await this.sorteios.varrer()
   }
@@ -2065,13 +2091,22 @@ export class Motor {
     this.d.armazem.salvarConta(c)
   }
 
-  /** Junta vários pedidos de "estado mudou" num só envio. */
+  /**
+   * Junta vários pedidos de "estado mudou" num só envio, e só envia se o estado mudou mesmo: cada envio
+   * redesenha a interface inteira (ela troca o estado todo), e vários pedidos não mudam nada visível.
+   * Também é aqui que os sorteios conferem quais contas valem agora (RN-103): toda mudança passa por aqui.
+   */
   private emitirEstado(): void {
     if (this.emitirAgendado) return
     this.emitirAgendado = true
     this.d.relogio.depois(30, () => {
       this.emitirAgendado = false
-      this.d.emitir('estado', this.snapshot())
+      this.sorteios.sincronizar()
+      const s = this.snapshot()
+      const texto = JSON.stringify(s)
+      if (texto === this.ultimoEstadoEmitido) return
+      this.ultimoEstadoEmitido = texto
+      this.d.emitir('estado', s)
     })
   }
 }

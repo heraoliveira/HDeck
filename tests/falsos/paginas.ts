@@ -111,7 +111,14 @@ export class PaginaFalsa implements PaginaConta {
   cliquesSorteio: number[] = []
   /** Link que o clique no cartão abre (o motor recebe como pop-up); null = o clique não abre nada. */
   aoClicarSorteio: ((indice: number) => void) | null = null
+  /** Quantas vezes o painel de sorteios foi lido, e quando (relógio do teste). */
+  leiturasSorteio: number[] = []
+  /** Leitura lenta (testa leituras sobrepostas): enquanto não for resolvida, a leitura não termina. */
+  segurarLeitura: Promise<void> | null = null
+  agora: () => number = () => 0
   async lerSorteios(): Promise<SorteioLido[] | null> {
+    this.leiturasSorteio.push(this.agora())
+    if (this.segurarLeitura) await this.segurarLeitura
     return this.sorteios ? this.sorteios.map((x) => ({ ...x })) : null
   }
   async clicarSorteio(indice: number): Promise<boolean> {

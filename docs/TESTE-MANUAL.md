@@ -54,6 +54,10 @@ Execução de 2026-11-26 (assistente, no PC da dona, sem contas reais): os itens
 | 45 | Lives continuam com o jogo desligado (RN-102) | Na janela de lives, ligar a opção numa conta e desligar o jogo dela: as lives continuam abertas (RAM das lives na conta). Desligar a opção: as lives fecham. Reabrir o HDeck com a conta desligada: as lives abrem | ⏳ dona |
 | 46 | Alt+Tab com a tecla do jogo (RN-177) | Clicar no jogo, Alt+Tab para outro programa e de volta, apertar "B" sem clicar: o jogo responde. Repetir depois de clicar num botão e numa lista da interface, e passando o mouse pela barra lateral até o jogo | ⏳ dona |
 | 47 | Trocar de conta pela barra lateral (RN-178) | Com a barra recolhida, clicar na miniatura de outra conta e apertar "B" sem clicar no jogo: o jogo da conta nova responde. Repetir trocando de grupo | ⏳ dona |
+| 48 | Sorteio a cada 5 min num sorteio real (RN-103) | LoL Idle com a opção ligada numa conta: ao ligar a opção, o registro mostra uma leitura na hora; com um sorteio anunciado, a conta entra (aviso "entrou no sorteio") em até 5 min | ⏳ dona |
+| 49 | Desligar o sorteio no meio (RN-103) | Durante uma participação real (live do sorteio aberta), desligar a opção: nenhum "!sorteio" a mais no chat público, a live criada some da lista, nenhum aviso de falha | ⏳ dona |
+| 50 | Aceleração por hardware no jogo real (RN-020) | Com o Gerenciador de Tarefas na aba Detalhes (colunas GPU, Mecanismo da GPU, Memória dedicada da GPU): a mesma conta logada com e sem aceleração, selecionada e em segundo plano. Comparar com a bancada (cenário F, `docs/MEDICOES.md`) | ⏳ dona |
+| 51 | Uso longo (RN-182) | HDeck aberto 24 h com as contas de sempre: a memória da interface (processo "HDeck" da interface no Gerenciador de Tarefas) não cresce sem parar | ⏳ dona |
 
 ## Observações
 - A contagem real do tempo assistido (itens 8 e 41) é o maior risco: se não contar com a página offscreen, trocar para o plano B do ADR 0004. O servidor falso só prova que o player continua tocando, não que a Twitch/Kick conta.

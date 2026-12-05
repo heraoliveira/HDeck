@@ -2,6 +2,10 @@
 
 ## Próxima versão
 
+- Desempenho: a interface só é redesenhada quando algo muda (antes recebia o estado inteiro do app a cada 5 s, mesmo parada e sem contas); a medição de RAM e CPU do motor segue o ritmo da tela (2 s com o Painel aberto, 5 s fora dele) em vez de rodar a cada 2 s sempre; o painel direito não acorda mais a cada segundo depois do primeiro minuto.
+- Sorteio automático das lives: procura sorteios novos na hora em que a opção é ligada (ou a conta abre) e depois a cada 5 min, em vez de a cada 20 s. Depois que um sorteio é encontrado, o acompanhamento segue a cada 15 s como antes. Desligar a opção no meio para na hora: nada mais é enviado, a live volta ao que era e não fica nada agendado. Um sorteio que dure menos de 5 min pode passar sem participação.
+- Bancada de desempenho nova (`pnpm bancada`, só no Windows): mede CPU, memória, GPU e memória de vídeo por processo nos cenários sem contas, uma conta, sorteios, aceleração por hardware e interface.
+
 - Sorteio automático das lives, corrigido na Kick: o HDeck escrevia "!sorteio!sorteio" no chat (o editor da Kick mostra o texto colado com atraso) e o sorteio não aceitava; agora vai só "!sorteio" exato. O nome do canal sai certo também quando o cartão mostra "Sorteio na live de X", e o link da Kick mantém o "_" do nome.
 - Lives: nova opção **Entrar sozinha nos sorteios das lives**, por conta (no painel de lives da conta; desligada em todas). Ligada, quando o jogo anuncia um sorteio (ex.: "Sorteio na live de RushBrr" no LoL Idle), o HDeck clica no sorteio, abre a live escondida, segue o canal se a conta ainda não segue (o chat só aceita mensagem de seguidor) e, alguns segundos depois, manda **!sorteio** no chat, espera o jogo mostrar "você está participando" e fecha a live depois, se ela não estava aberta antes. O resultado fica no histórico de avisos.
 - Lives: o player recebe só a qualidade escolhida (ex.: só o 160p), na live escondida, no painel da janela de lives e no "Mostrar"; ele não consegue mais subir sozinho para 360p ou outra.

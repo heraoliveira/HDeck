@@ -27,6 +27,23 @@ export type EstadoServidor = {
   telegram: unknown[]
   discord429: number
   status500: boolean
+  /** RN-103: sorteios que o jogo falso mostra (painel de eventos com ?sorteio no endereço). */
+  sorteios: SorteioFalso[]
+  /** Mensagens que chegaram pelo chat das lives falsas, com a hora (ms) de chegada. */
+  chat: { canal: string; texto: string; em: number }[]
+  /** Bytes enviados pelo servidor (tráfego que o HDeck baixou do jogo e das lives falsas). */
+  bytesEnviados: number
+}
+
+/** RN-103: um sorteio do jogo falso. Um "!sorteio" no chat da live do canal marca `participando`. */
+export type SorteioFalso = {
+  nome: string
+  plataforma: 'twitch' | 'kick'
+  participando: boolean
+  /** Link que o clique no cartão abre (padrão: o canal na Twitch ou na Kick). */
+  link?: string
+  /** Atraso (ms) entre o "!sorteio" chegar e o jogo mostrar "participando" (o real leva 30 s a 1 min). */
+  confirmarEmMs?: number
 }
 
 /**
@@ -85,6 +102,9 @@ export async function iniciarServidorFalso(porta = 0): Promise<ServidorFalso> {
     telegram: [],
     discord429: 0,
     status500: false,
+    sorteios: [],
+    chat: [],
+    bytesEnviados: 0,
   }
   const principais = new Set<WebSocket>()
   const secundarios = new Set<WebSocket>()
@@ -105,6 +125,7 @@ export async function iniciarServidorFalso(porta = 0): Promise<ServidorFalso> {
 
   const responder = (res: ServerResponse, status: number, tipo: string, texto: string, extra = {}) => {
     res.writeHead(status, { 'content-type': tipo, 'cache-control': 'no-store', ...extra })
+    estado.bytesEnviados += Buffer.byteLength(texto)
     res.end(texto)
   }
 
@@ -163,6 +184,19 @@ export async function iniciarServidorFalso(porta = 0): Promise<ServidorFalso> {
     }
     if (u.pathname === '/comum') {
       return responder(res, 200, 'text/html', '<!doctype html><title>comum</title><p>popup comum</p>')
+    }
+    if (u.pathname === '/sorteios') {
+      return responder(res, 200, 'application/json', JSON.stringify(estado.sorteios))
+    }
+    if (u.pathname === '/live/chat' && req.method === 'POST') {
+      const m = JSON.parse(await corpo(req)) as { canal: string; texto: string }
+      estado.chat.push({ ...m, em: Date.now() })
+      const s = estado.sorteios.find((x) => x.nome.toLowerCase() === m.canal.toLowerCase())
+      if (s && m.texto === '!sorteio')
+        setTimeout(() => {
+          s.participando = true
+        }, s.confirmarEmMs ?? 0)
+      return responder(res, 204, 'text/plain', '')
     }
     if (u.pathname === '/live/worker.js') {
       return responder(res, 200, 'text/javascript', workerLive)
@@ -249,7 +283,11 @@ export async function iniciarServidorFalso(porta = 0): Promise<ServidorFalso> {
     if (estado.intervaloDadosMs > 0 && agora - ultimoEnvio >= estado.intervaloDadosMs) {
       ultimoEnvio = agora
       const extra = process.env.QUADRO_KB ? 'x'.repeat(Number(process.env.QUADRO_KB) * 1024) : undefined
-      for (const ws of principais) ws.send(JSON.stringify({ tick: agora, extra }))
+      const quadro = JSON.stringify({ tick: agora, extra })
+      for (const ws of principais) {
+        ws.send(quadro)
+        estado.bytesEnviados += quadro.length
+      }
     }
   }, 25)
   const relogioSecundario = setInterval(() => {

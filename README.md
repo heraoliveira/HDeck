@@ -75,7 +75,7 @@ pnpm dev
 | `pnpm seguranca` | Testes de segurança (fuses só depois de `pnpm dist`) |
 | `pnpm provas` | Provas técnicas (timers escondidos, foto, live, CDP) |
 | `pnpm regras` | Confere RN ↔ testes e gera `docs/rastreio.md` |
-| `pnpm bancada` | Mede as metas de desempenho (`BANCADA_MIN=15`) |
+| `pnpm bancada` | Mede o desempenho no Windows, cenário por cenário (`-- --cenarios A,B --rep 3`; ver `tools/bancada/bancada.ts` e `docs/MEDICOES.md`) |
 | `pnpm lint` / `pnpm typecheck` / `pnpm knip` | Qualidade |
 | `pnpm verificar` | Tudo o que o CI roda, em ordem |
 | `pnpm dist` | Gera `dist/HDeck-Setup-<versão>.exe` |

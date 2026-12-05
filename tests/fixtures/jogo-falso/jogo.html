@@ -7,6 +7,7 @@
   body { font: 14px system-ui, sans-serif; background: #203040; color: #eee; margin: 0; padding: 12px; }
   .n { font-size: 22px; font-weight: 600; }
   canvas { background: #102030; display: block; margin-top: 8px; }
+  #rastreio-sorteio .srt { cursor: pointer; padding: 4px; border: 1px solid #456; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -22,6 +23,8 @@
   <button id="entrar" type="submit">Entrar</button>
 </form>
 <a id="baixar-exe" href="/download.exe">baixar</a>
+<!-- RN-103: painel de eventos com os sorteios das lives (como o do LoL Idle). Só com ?sorteio no endereço. -->
+<div id="rastreio-sorteio" hidden></div>
 <script>
   const c = { intervalo: 0, raf: 0, ws: 0, inicio: performance.now(), visivelSempre: true, inputs: 0, submits: 0 }
   window.__contagem = c
@@ -58,6 +61,24 @@
   }
   conectar()
   new WebSocket(`ws://${location.host}/ws-chat`).onmessage = () => {}
+  if (params.has('sorteio')) {
+    // Os sorteios vêm do servidor falso; clicar no cartão abre a live (pop-up), como o jogo de verdade.
+    const painel = el('rastreio-sorteio')
+    painel.hidden = false
+    const ler = async () => {
+      const lista = await (await fetch('/sorteios')).json().catch(() => [])
+      painel.replaceChildren(...lista.map((s) => {
+        const d = document.createElement('div')
+        d.className = `srt${s.participando ? ' participando' : ''}`
+        d.innerHTML = `<span class="srt-pl${s.plataforma === 'kick' ? ' kick' : ''}"></span><span class="srt-n"></span>`
+        d.querySelector('.srt-n').textContent = s.nome
+        d.onclick = () => window.open(s.link || (s.plataforma === 'kick' ? `https://kick.com/${s.nome}` : `https://www.twitch.tv/${s.nome}`))
+        return d
+      }))
+    }
+    ler()
+    setInterval(ler, 2000)
+  }
   el('usuario-campo').addEventListener('input', () => c.inputs++)
   el('form-login').addEventListener('submit', () => { c.submits++ })
 </script>

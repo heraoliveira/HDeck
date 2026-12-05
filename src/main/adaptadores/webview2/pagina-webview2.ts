@@ -25,7 +25,15 @@ import { scriptExisteSeletor, scriptPreencher, scriptProcurarTextos } from '../e
 import { scriptClicarSorteio, scriptLerSorteios } from '../electron/scripts-sorteio.ts'
 import type { ClienteMotor, EventoMotor } from './cliente-motor.ts'
 
-const SORTEIOS = seletoresDosSorteios()
+/**
+ * RN-103: os jogos com sorteios. No modo de teste, HDECK_TESTE_SORTEIO_DOMINIOS (ex.: "localhost") põe o
+ * jogo falso na lista, com os mesmos seletores do primeiro jogo (bancada e testes no Windows).
+ */
+const SORTEIOS = (() => {
+  const lista = seletoresDosSorteios()
+  const teste = process.env.HDECK_TESTE === '1' ? process.env.HDECK_TESTE_SORTEIO_DOMINIOS : undefined
+  return teste && lista[0] ? [...lista, { ...lista[0], dominios: teste.split(',') }] : lista
+})()
 const sorteiosSchema = z
   .array(
     z.object({

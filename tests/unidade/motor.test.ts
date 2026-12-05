@@ -691,3 +691,47 @@ describe('motor: lives, jogos e grupos', () => {
     expect(m.motor.contasLigadas()).toBe(0)
   })
 })
+
+describe('RN-182 trabalho só quando precisa', () => {
+  const estados = (m: ReturnType<typeof montarMotor>) => m.eventos.filter((e) => e.evento === 'estado').length
+
+  it('RN-182 sem nada mudar, a interface não recebe o estado de novo (antes: a cada 5 s, com ou sem contas)', () => {
+    const m = montarMotor()
+    m.relogio.avancar(1000)
+    const antes = estados(m)
+    m.relogio.avancar(10 * 60_000)
+    expect(estados(m)).toBe(antes)
+  })
+
+  it('RN-182 com contas rodando e textos vigiados, o estado só vai quando algo muda', async () => {
+    const m = montarMotor()
+    const [c] = ligarTudo(m, 1)
+    m.motor.salvarTexto({ texto: 'Servidor cheio', escopo: 'todas', alvoId: null, ativo: true })
+    m.relogio.avancar(1000)
+    await esvaziarPromessas()
+    const antes = estados(m)
+    for (let i = 0; i < 60; i++) {
+      m.relogio.avancar(5000)
+      await esvaziarPromessas()
+    }
+    expect(estados(m)).toBe(antes)
+    // Muda de verdade (o texto apareceu): aí vai.
+    m.paginas.de(c!.id).textosNaTela = ['servidor cheio agora']
+    m.relogio.avancar(5000)
+    await esvaziarPromessas()
+    m.relogio.avancar(100)
+    expect(estados(m)).toBeGreaterThan(antes)
+  })
+
+  it('RN-182 o estado enviado é sempre o atual: mudança seguida de volta ao mesmo valor não perde o envio', () => {
+    const m = montarMotor()
+    m.relogio.avancar(1000)
+    const antes = estados(m)
+    m.motor.silenciar(true)
+    m.relogio.avancar(100)
+    m.motor.silenciar(false)
+    m.relogio.avancar(100)
+    expect(estados(m)).toBe(antes + 2)
+    expect(ultimoSnapshot(m).silenciarTudo).toBe(false)
+  })
+})

@@ -3,7 +3,7 @@ import { BOTOES_PAINEL, SECOES_PAINEL } from '@shared/config/esquema.ts'
 import { t } from '@shared/i18n/index.ts'
 import type { DetalheConta } from '@shared/ipc/contrato.ts'
 import { type EventoConta, OPCOES_OTIMIZAR, type OtimizarAuto } from '@shared/tipos/dominio.ts'
-import { formatarDuracao } from '@shared/util/texto.ts'
+import { formatarDuracao, proximaMudancaDuracao } from '@shared/util/texto.ts'
 import GraficoLinha from '../componentes/GraficoLinha.svelte'
 import Icone from '../componentes/Icone.svelte'
 import { chamar } from '../estado/api.ts'
@@ -43,11 +43,23 @@ $effect(() => {
   if (!id || loja.direitaRecolhida) return
   void carregar(id)
   const t1 = setInterval(() => void carregar(id), 15_000)
-  const t2 = setInterval(() => (agora = Date.now()), 1000)
-  return () => {
-    clearInterval(t1)
-    clearInterval(t2)
-  }
+  return () => clearInterval(t1)
+})
+// Relógio dos tempos mostrados ("ligada há", "próxima otimização em"): acorda só quando um texto muda (a cada
+// segundo no primeiro minuto, depois na virada do minuto). Antes redesenhava o painel todo a cada segundo.
+$effect(() => {
+  void agora
+  if (loja.direitaRecolhida) return
+  const ja = Date.now()
+  const desde = est?.onlineDesde
+  const proxima = detalhe?.proximaOtimizacao
+  const espera = Math.min(
+    60_000,
+    desde ? proximaMudancaDuracao(ja - desde) : 60_000,
+    proxima && proxima > ja ? proximaMudancaDuracao(proxima - ja, true) : 60_000,
+  )
+  const h = setTimeout(() => (agora = Date.now()), espera)
+  return () => clearTimeout(h)
 })
 $effect(() => {
   notas = c?.notas ?? ''
