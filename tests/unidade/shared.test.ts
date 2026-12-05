@@ -16,7 +16,13 @@ import { existeTexto, t, tDinamico } from '../../src/shared/i18n/index.ts'
 import textos from '../../src/shared/i18n/pt-BR.json' with { type: 'json' }
 import { canais, canalIpc, eventoIpc, nomesDosCanais } from '../../src/shared/ipc/contrato.ts'
 import { NOMES_CANAIS } from '../../src/shared/ipc/nomes.ts'
-import { dominioDe, dominioPertence, formatarDuracao, urlSemParametros } from '../../src/shared/util/texto.ts'
+import {
+  dominioDe,
+  dominioPertence,
+  formatarDuracao,
+  proximaMudancaDuracao,
+  urlSemParametros,
+} from '../../src/shared/util/texto.ts'
 
 describe('configuração', () => {
   it('RN-060 RN-063 RN-064 RN-065 RN-066 padrões de "Se a conta cair" iguais às capturas', () => {
@@ -261,5 +267,21 @@ describe('textos e dados', () => {
     expect(formatarDuracao(3_720_000)).toBe('1 h 2 min')
     expect(formatarDuracao(120_000)).toBe('2 min')
     expect(formatarDuracao(5000)).toBe('5 s')
+  })
+})
+
+describe('RN-182 relógio dos tempos mostrados', () => {
+  it('RN-182 acorda só quando o texto de formatarDuracao muda (1 s no primeiro minuto, depois na virada do minuto)', () => {
+    for (const ms of [0, 999, 12_345, 59_999, 60_000, 61_500, 3_599_999, 7_265_000]) {
+      const espera = proximaMudancaDuracao(ms)
+      expect(formatarDuracao(ms + espera - 1)).toBe(formatarDuracao(ms))
+      expect(formatarDuracao(ms + espera)).not.toBe(formatarDuracao(ms))
+      const resta = proximaMudancaDuracao(ms, true)
+      if (ms - resta >= 0) {
+        expect(formatarDuracao(ms - resta + 1)).toBe(formatarDuracao(ms))
+        expect(formatarDuracao(ms - resta)).not.toBe(formatarDuracao(ms))
+      }
+    }
+    expect(proximaMudancaDuracao(10 * 60_000 + 5_000)).toBe(55_000)
   })
 })

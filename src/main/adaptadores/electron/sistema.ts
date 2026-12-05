@@ -30,11 +30,16 @@ export class SistemaElectron implements Sistema {
 
   private medicao: Metrica[] | null = null
 
+  /** Pede ao motor das páginas uma medição nova (chega para a próxima leitura do núcleo). */
+  aoPedirMedicao: (() => void) | null = null
+
   /**
-   * Última medição do motor das páginas (Electron + motor + WebView2, como no Gerenciador de Tarefas).
-   * Sem ela (motor ainda abrindo), usa as métricas do Electron, com a CPU em % do computador inteiro.
+   * A última medição do motor (RAM e CPU de tudo, como o Gerenciador de Tarefas) e já pede a próxima: o motor
+   * mede no ritmo em que o núcleo lê, nunca mais vezes. Sem ela (motor ainda abrindo), usa as métricas do
+   * Electron, com a CPU em % do computador inteiro.
    */
   metricas(): Metrica[] {
+    this.aoPedirMedicao?.()
     if (this.medicao) return this.medicao
     const nucleos = Math.max(1, cpus().length)
     return app.getAppMetrics().map((m) => ({

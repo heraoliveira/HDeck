@@ -1009,7 +1009,6 @@ async function iniciar(): Promise<void> {
     void perguntador.informar(t('dialogo.motorFaltando'))
   }
   fabrica.definirAtalhos([...mapa.keys()])
-  // RAM e CPU (Painel, barra de título e grupos): o motor mede tudo a cada 2 s, como o Gerenciador de Tarefas.
   // Regra (RN-092): nenhuma janela fica aberta escondida. A cada 30 s o zelador fecha toda janela do
   // Electron que não está à vista e não é da interface nem de uma live ligada (ex.: pop-up de uma página
   // oculta, player de uma live que já desligou). Devolve quantas fechou.
@@ -1037,8 +1036,10 @@ async function iniciar(): Promise<void> {
   }
   setInterval(() => !saindo && zelarJanelas(), 30_000)
 
+  // RAM e CPU (Painel, barra de título e grupos): o motor mede tudo quando o núcleo pede (a cada 2 s com o
+  // Painel aberto, 5 s com ele fechado). Antes media a cada 2 s sempre, e 3 de cada 5 medições iam fora.
   let medindo = false
-  setInterval(() => {
+  sistema.aoPedirMedicao = () => {
     if (medindo || saindo) return
     medindo = true
     void fabrica
@@ -1052,7 +1053,8 @@ async function iniciar(): Promise<void> {
       .finally(() => {
         medindo = false
       })
-  }, 2000)
+  }
+  sistema.aoPedirMedicao() // a primeira já fica pronta para a primeira leitura do núcleo
   m.iniciar({ reaberto })
   if (app.isPackaged && !modoTeste) setTimeout(() => void atualizador.procurar(), 30_000)
 

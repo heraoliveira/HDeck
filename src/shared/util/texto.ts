@@ -27,6 +27,16 @@ export function formatarDuracao(ms: number): string {
   return `${s} s`
 }
 
+/**
+ * Quanto falta (ms) para o texto de `formatarDuracao` mudar, para um tempo que cresce (ex.: "ligada há") ou
+ * que diminui (`regressivo`, ex.: "próxima em"): no primeiro minuto muda a cada segundo, depois a cada minuto.
+ */
+export function proximaMudancaDuracao(ms: number, regressivo = false): number {
+  const d = Math.max(0, ms)
+  const passo = d < 60_000 ? 1000 : 60_000
+  return regressivo ? (d % passo) + 1 : passo - (d % passo)
+}
+
 /** Tira parâmetros de uma URL antes de ir para o log (Seção 3, logs). */
 export function urlSemParametros(url: string): string {
   try {

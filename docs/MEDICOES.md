@@ -90,3 +90,43 @@ Qualidade escolhida pelo adaptador, com a mesma live falsa: canal com 160p30/360
 | 30 quadros/s, 720p60 | 0,67% | 129 MB | 0 | 20/20 s |
 
 **Leitura:** o modo econômico (1 quadro/s) está mesmo sendo aplicado e corta perto de metade da CPU do player; a menor qualidade corta mais um pouco de CPU e ~10–25 MB por live; nenhum dos dois pausou o vídeo nem parou o tempo assistido. Live fechada solta o processo dela (de 6 para 3 processos). Antes desta versão o "Mostrar" tirava o player escondido do modo econômico (30 quadros/s enquanto a janela estava aberta); agora não tira (RN-098). **Pendente no Windows:** CPU, RAM, GPU e banda com a Twitch e a Kick de verdade (`pnpm bancada` + Gerenciador de Tarefas), e os 30 min de tempo assistido real (TESTE-MANUAL, itens 8 e 41).
+
+## 2026-12-05 · auditoria de desempenho, antes e depois (ADR 0016)
+**Ambiente:** PC da dona, Ryzen 5 5600X, 24 GB, Windows 11 (10.0.26200), Electron 45.5.0. `pnpm bancada` (`tools/bancada`), medianas de 3 repetições, aquecimento 30 s, medição 60 s; CPU = % do PC inteiro; RAM = memória privada da árvore de processos do HDeck de teste; GPU e VRAM pelos contadores do Windows. O HDeck da própria dona ficou aberto nas duas rodadas (cópia separada, não entra na soma, mas divide o PC). Jogo https://pokeafk.io/, live real lofigirl (sem login) e live falsa local para os sorteios. "Antes" = bancada nova com o código de `main` cefd4c4 (00:18–02:18); "depois" = mesmo PC com as correções (05:48–07:45). Resultado bruto no PC: `.dados-teste\auditoria\antes-2026-12-05T05-18-00.*` e `depois-2026-12-05T10-45-27.*`.
+
+**O que as correções mudaram (determinístico, igual em todas as fases):**
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Envios do estado inteiro para a interface | 13/min (47–103 KB/min) | 0/min sem mudança |
+| Medições do motor .NET (todos os processos) | 32–33/min | 13/min (33/min com a tela Painel aberta, RN-045) |
+| Leituras de sorteio com o sorteio ligado e nenhum sorteio, em 90 s | 5 (a cada 20 s) | 0 (a cada 300 s) |
+| Sorteio cancelado (desligar, desligar lives, fechar o app) | aviso "não conseguiu entrar"; limpeza 2 s / 16–17 s / 35 s | sem aviso; limpeza 2 s / 1 s / 1 s |
+| Mensagens no chat depois de cancelar · processos que sobram ao fechar o app | 0 · 0 | 0 · 0 |
+
+**Uso de recursos:**
+
+| Fase | CPU antes → depois | RAM antes → depois |
+|---|---|---|
+| A1 sem contas, visível | 0,05% → 0,05% | 110,7 → 110,8 MB |
+| B uma conta, sorteio desligado | 2,15% → 1,12% | 189 → 180 MB |
+| D participação em sorteio (durante) | 3,54% → 1,84% | 237 → 229 MB |
+
+A queda de CPU em B e D combina com o motor medindo 2,5× menos (cada medição percorre todos os processos do WebView2), mas é uma rodada de cada lado num PC em uso: trate como indicação, não como ganho garantido.
+
+**Aceleração por hardware (cenário F, a mesma conta com e sem aceleração):**
+
+| Fase | Sem aceleração (antes / depois) | Com aceleração (antes / depois) |
+|---|---|---|
+| F1 selecionada e visível: CPU | 14,36% / 8,76% | 8,34% / 4,66% |
+| F1: RAM | 294 / 290 MB | 360 / 325 MB |
+| F1: VRAM dedicada | 52,9 / 48,3 MB | 170,6 / 122,3 MB |
+| F3 em segundo plano, 4 contas: CPU | 2,87% / 1,63% | 2,46% / 1,62% |
+| F4 selecionada com outras 3: CPU | 11,12% / 5,25% | 7,59% / 4,29% |
+| Processos do navegador acelerado 20 s depois de fechar a última conta acelerada | 0 / 0 | 0 / 0 |
+
+Nas duas rodadas, com a conta selecionada, a aceleração tira de 4 a 6 pontos de CPU e custa ~70–120 MB a mais de VRAM e ~35–65 MB a mais de RAM; em segundo plano (a conta não desenha) dá na mesma. O navegador acelerado já fecha sozinho com a última conta acelerada: não há ambiente de GPU parado ocupando memória. A diferença de CPU do F entre antes e depois é maior do que as correções explicam (elas não mexem no desenho da página); o jogo e o vídeo da página mudam de uma hora para outra, então essa diferença não é atribuída às correções.
+
+**Longa duração (G):** 5 contas por 10 min, memória privada entre 244 e 274 MB sem tendência de subir; heap da interface 5,2 MB, 1.349 nós e 48 ouvintes estáveis; 30 trocas de tela: heap 4,3 → 5,2 MB, ouvintes 48 → 48.
+
+**Limites da bancada:** "E carregando: durante" sai sem amostra (janela de 2 s menor que o intervalo do amostrador); nos cenários D e E as colunas da interface não são medidas; D#1 na live real sem login não consegue mandar mensagem (esperado; o sorteio de verdade foi provado com a live falsa em D#2/D#3).

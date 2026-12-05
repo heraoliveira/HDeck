@@ -3,11 +3,19 @@ import {
   CONFIRMAR_ATE_MS,
   canalDoCartao,
   ESPERA_APOS_SEGUIR_MS,
+  type LiveDoSorteio,
   linkPeloNome,
+  type PortasSorteio,
+  PROCURAR_SORTEIOS_A_CADA_MS,
+  RELER_SEM_PAINEL_MS,
   REPETIR_APOS_MS,
+  type ResultadoChat,
   type SorteioLido,
+  SorteiosAutomaticos,
 } from '../../src/main/nucleo/lives/sorteio.ts'
+import type { EstadoLive } from '../../src/shared/tipos/dominio.ts'
 import { montarMotor } from '../falsos/montar-motor.ts'
+import { RelogioFalso } from '../falsos/relogio.ts'
 
 const S = 1000
 
@@ -265,5 +273,187 @@ describe('RN-103 sorteio automático das lives', () => {
     expect(m.armazem.listarAvisos(50).map((x) => x.mensagem)).toContain(
       'Aurelion entrou no sorteio da live de RushBrr.',
     )
+  })
+})
+
+/** Os sorteios com portas falsas, para contar leituras, mensagens, devoluções e temporizadores. */
+function sozinho(o: { contas?: string[]; sorteios?: SorteioLido[] | null } = {}) {
+  const relogio = new RelogioFalso()
+  const estado = {
+    contas: o.contas ?? ['a'],
+    sorteios: o.sorteios === undefined ? ([] as SorteioLido[]) : o.sorteios,
+    leituras: [] as number[],
+    mensagens: [] as number[],
+    devolvidas: [] as LiveDoSorteio[],
+    concluidos: [] as string[],
+    estadoLive: 'tocando' as EstadoLive,
+    link: 'https://kick.com/rushbrr' as string | null,
+  }
+  const p: PortasSorteio = {
+    contas: () => estado.contas,
+    lerSorteios: async () => {
+      estado.leituras.push(relogio.agora())
+      return estado.sorteios ? estado.sorteios.map((x) => ({ ...x })) : null
+    },
+    linkDoCartao: async () => estado.link,
+    abrirLive: () => ({ liveId: 'L', existia: false, ligadaAntes: false }),
+    estadoLive: () => estado.estadoLive,
+    enviarNoChat: async (): Promise<ResultadoChat> => {
+      estado.mensagens.push(relogio.agora())
+      return 'enviado'
+    },
+    seguirCanal: async () => 'ja_segue',
+    devolverLive: (l) => estado.devolvidas.push(l),
+    concluiu: (_c, _n, _p, ok, motivo) => estado.concluidos.push(ok ? 'ok' : motivo),
+  }
+  const log = { info() {}, aviso() {}, erro() {} }
+  const s = new SorteiosAutomaticos(relogio, p, log as never)
+  return { relogio, estado, s }
+}
+
+describe('RN-103 procura de sorteios a cada 5 min e cancelamento', () => {
+  it('RN-103 ligar a opção lê o painel na hora e depois só a cada 300 s', async () => {
+    const { m, jogo } = montar()
+    jogo.agora = () => m.relogio.agora()
+    jogo.sorteios = []
+    const ligouEm = m.relogio.agora()
+    jogo.leiturasSorteio = []
+    m.motor.editarConta(m.motor.listarContas()[0]!.id, { sorteioAutomatico: false })
+    await m.relogio.avancarAsync(S)
+    m.motor.editarConta(m.motor.listarContas()[0]!.id, { sorteioAutomatico: true })
+    await m.relogio.avancarAsync(S)
+    expect(jogo.leiturasSorteio).toHaveLength(1)
+    expect(jogo.leiturasSorteio[0]! - ligouEm).toBeLessThan(2 * S)
+    await m.relogio.avancarAsync(15 * 60 * S)
+    const intervalos = jogo.leiturasSorteio.slice(1).map((t, i) => t - jogo.leiturasSorteio[i]!)
+    expect(jogo.leiturasSorteio).toHaveLength(4)
+    expect(intervalos.every((x) => x === PROCURAR_SORTEIOS_A_CADA_MS)).toBe(true)
+    expect(PROCURAR_SORTEIOS_A_CADA_MS).toBe(300_000)
+  })
+
+  it('RN-103 a conta que começa a rodar com a opção ligada é lida na hora; a desligada não lê nem agenda nada', async () => {
+    const m = montarMotor()
+    const a = m.novaConta({ nome: 'A' })
+    m.motor.editarConta(a.id, { sorteioAutomatico: true })
+    m.motor.ligarGrupo(m.grupoId, true)
+    m.relogio.avancar(6000)
+    const jogo = m.paginas.de(a.id)
+    jogo.sorteios = []
+    expect(jogo.leiturasSorteio).toHaveLength(0) // carregando: ainda não vale
+    jogo.ev.carregou(a.url)
+    await m.relogio.avancarAsync(S)
+    expect(jogo.leiturasSorteio).toHaveLength(1)
+    m.motor.editarConta(a.id, { sorteioAutomatico: false })
+    await m.relogio.avancarAsync(S)
+    await m.relogio.avancarAsync(20 * 60 * S)
+    expect(jogo.leiturasSorteio).toHaveLength(1)
+  })
+
+  it('RN-103 painel que ainda não apareceu é lido de novo em 30 s (no máximo 4 vezes) e depois volta aos 5 min', async () => {
+    const { relogio, estado, s } = sozinho({ sorteios: null })
+    s.iniciar()
+    await relogio.avancarAsync(10 * 60 * S)
+    const t0 = estado.leituras[0]!
+    expect(estado.leituras.map((t) => t - t0).slice(0, 6)).toEqual([
+      0,
+      RELER_SEM_PAINEL_MS,
+      2 * RELER_SEM_PAINEL_MS,
+      3 * RELER_SEM_PAINEL_MS,
+      4 * RELER_SEM_PAINEL_MS,
+      4 * RELER_SEM_PAINEL_MS + PROCURAR_SORTEIOS_A_CADA_MS,
+    ])
+  })
+
+  it('RN-103 leituras não se sobrepõem: pedir de novo com uma leitura em curso não abre outra', async () => {
+    const { m, jogo } = montar()
+    jogo.sorteios = []
+    let soltar: () => void = () => {}
+    jogo.segurarLeitura = new Promise((r) => {
+      soltar = r
+    })
+    jogo.leiturasSorteio = []
+    void m.motor.varrerSorteios()
+    void m.motor.varrerSorteios()
+    void m.motor.varrerSorteios()
+    await m.relogio.avancarAsync(S)
+    expect(jogo.leiturasSorteio).toHaveLength(1)
+    jogo.segurarLeitura = null
+    soltar()
+    await m.relogio.avancarAsync(S)
+    // Terminou: a próxima procura fica para daqui a 5 min (uma só na fila).
+    await m.relogio.avancarAsync(PROCURAR_SORTEIOS_A_CADA_MS)
+    expect(jogo.leiturasSorteio).toHaveLength(2)
+  })
+
+  it('RN-103 com um sorteio em andamento, o acompanhamento lê a cada 15 s (não espera os 5 min)', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    s.iniciar()
+    await relogio.avancarAsync(10 * S)
+    const enviadaEm = estado.mensagens[0]!
+    const antes = estado.leituras.length
+    await relogio.avancarAsync(60 * S)
+    const depois = estado.leituras.filter((t) => t > enviadaEm)
+    expect(depois.length).toBeGreaterThanOrEqual(4)
+    expect(estado.leituras.length - antes).toBe(4)
+    estado.sorteios = [sorteio({ participando: true })]
+    await relogio.avancarAsync(16 * S)
+    expect(estado.concluidos).toEqual(['ok'])
+    expect(s.emAndamento()).toEqual([])
+  })
+
+  it('RN-103 desligar no meio: cancela na hora, nenhum comando depois, a live volta uma vez só e nenhum temporizador sobra', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.estadoLive = 'abrindo'
+    s.iniciar()
+    await relogio.avancarAsync(3 * S)
+    expect(s.emAndamento()).toEqual(['a'])
+    estado.contas = []
+    s.sincronizar()
+    expect(s.emAndamento()).toEqual([])
+    expect(estado.devolvidas).toHaveLength(1)
+    estado.estadoLive = 'tocando'
+    await relogio.avancarAsync(10 * 60 * S)
+    expect(estado.mensagens).toEqual([])
+    expect(estado.devolvidas).toHaveLength(1)
+    expect(estado.concluidos).toEqual([])
+    expect(relogio.pendentes()).toBe(0)
+  })
+
+  it('RN-103 desligar depois da mensagem: não reenvia nem lê mais o painel', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    s.iniciar()
+    await relogio.avancarAsync(3 * S)
+    expect(estado.mensagens).toHaveLength(1)
+    const leituras = estado.leituras.length
+    s.parar()
+    await relogio.avancarAsync(10 * 60 * S)
+    expect(estado.mensagens).toHaveLength(1)
+    expect(estado.leituras.length).toBe(leituras)
+    expect(estado.devolvidas).toHaveLength(1)
+    expect(relogio.pendentes()).toBe(0)
+  })
+
+  it('RN-103 parar e ligar de novo no meio: a participação velha não apaga a nova nem devolve a live dela', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.estadoLive = 'abrindo'
+    s.iniciar()
+    await relogio.avancarAsync(3 * S)
+    s.parar()
+    s.iniciar()
+    await relogio.avancarAsync(S)
+    expect(s.emAndamento()).toEqual(['a'])
+    await relogio.avancarAsync(30 * S)
+    expect(s.emAndamento()).toEqual(['a'])
+    expect(estado.devolvidas).toHaveLength(1)
+    estado.estadoLive = 'tocando'
+    await relogio.avancarAsync(10 * S)
+    expect(estado.mensagens).toHaveLength(1)
+  })
+
+  it('RN-103 sem nenhuma conta com a opção, não há temporizador de sorteio', () => {
+    const { relogio, s } = sozinho({ contas: [] })
+    s.iniciar()
+    expect(relogio.pendentes()).toBe(0)
+    expect(s.agendadas()).toEqual([])
   })
 })

@@ -9,6 +9,12 @@
 <div class="live-indicator-container" id="ao-vivo">AO VIVO {{CANAL}}</div>
 <video id="v" muted autoplay playsinline></video>
 <canvas id="fonte" width="160" height="90" hidden></canvas>
+<!-- RN-103: chat e seguir, com os seletores da Twitch. O servidor falso guarda cada mensagem enviada. -->
+<main>
+  <button data-a-target="follow-button" id="seguir">Seguir</button>
+  <textarea data-a-target="chat-input" id="chat"></textarea>
+  <button data-a-target="chat-send-button" id="enviar">Chat</button>
+</main>
 <script>
   const canal = '{{CANAL}}'
   const c = { intervalo: 0, assistidoSeg: 0, visivelSempre: true, pausas: 0, qualidade: null }
@@ -41,6 +47,14 @@
     fetch('/live/qualidade', { method: 'POST', body: JSON.stringify({ canal, grupo: usada.grupo, altura: usada.altura }) })
   }
   player.postMessage({ canal })
+  document.getElementById('seguir').onclick = (e) => e.target.setAttribute('data-a-target', 'unfollow-button')
+  document.getElementById('enviar').onclick = () => {
+    const chat = document.getElementById('chat')
+    const texto = chat.value
+    if (!texto) return
+    chat.value = ''
+    fetch('/live/chat', { method: 'POST', body: JSON.stringify({ canal, texto }) })
+  }
   let pendente = 0
   setInterval(() => {
     c.intervalo++

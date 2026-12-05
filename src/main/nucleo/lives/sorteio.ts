@@ -26,10 +26,13 @@ export type LiveDoSorteio = { liveId: string; existia: boolean; ligadaAntes: boo
 export type PortasSorteio = {
   /** Contas que entram sozinhas nos sorteios agora (jogo rodando e a opção ligada). */
   contas(): string[]
-  /** Sorteios no painel de eventos do jogo; null = o jogo não tem sorteios ou a leitura falhou. */
+  /** Sorteios no painel de eventos do jogo; null = o jogo não tem sorteios, o painel ainda não apareceu ou a leitura falhou. */
   lerSorteios(contaId: string): Promise<SorteioLido[] | null>
-  /** Clica no cartão do sorteio no jogo e devolve o link da live que ele abriu (null = não abriu). */
-  linkDoCartao(contaId: string, s: SorteioLido): Promise<string | null>
+  /**
+   * Clica no cartão do sorteio no jogo e devolve o link da live que ele abriu (null = não abriu).
+   * Com o sinal cancelado, desiste na hora (devolve null) e um link que chegar depois é descartado.
+   */
+  linkDoCartao(contaId: string, s: SorteioLido, sinal: AbortSignal): Promise<string | null>
   /** Liga (ou cria) a live do link na conta, sem abrir a janela de lives. */
   abrirLive(contaId: string, url: string): LiveDoSorteio | null
   estadoLive(liveId: string): EstadoLive
@@ -43,8 +46,15 @@ export type PortasSorteio = {
 }
 
 export const COMANDO_SORTEIO = '!sorteio'
-/** De quanto em quanto tempo o painel de eventos é lido. */
-export const LER_SORTEIOS_A_CADA_MS = 20_000
+/**
+ * RN-103: de quanto em quanto tempo o painel de eventos é lido à procura de sorteios novos (5 min). A primeira
+ * leitura é na hora em que a conta passa a valer (opção ligada, jogo carregado, HDeck aberto). Um sorteio que
+ * aparece e some entre duas leituras (dura menos de 5 min) pode passar sem ser visto: limitação aceita pela dona.
+ */
+export const PROCURAR_SORTEIOS_A_CADA_MS = 5 * 60_000
+/** Painel ainda não apareceu (jogo carregando) ou a leitura falhou: tenta de novo antes, no máximo 4 vezes. */
+export const RELER_SEM_PAINEL_MS = 30_000
+const RELEITURAS_SEM_PAINEL = 4
 /** Espera pelo link que o clique no cartão abre; sem ele, o link sai do nome do canal. */
 const ESPERA_LINK_MS = 6_000
 /** Tempo para a live abrir e começar a tocar antes de mandar a mensagem. */
@@ -92,20 +102,29 @@ export function linkPeloNome(plataforma: PlataformaLive, nome: string): string |
 
 type Tentativa = { vezes: number; ultimaEm: number; emCurso: boolean }
 
+/** A procura de sorteios novos de uma conta: um temporizador e uma leitura por vez. */
+type Agenda = { timer: Cancelar | null; lendo: boolean; semPainel: number }
+
+/** Uma participação em andamento: cancelável, e a live usada é devolvida uma vez só. */
+type Participacao = { ctrl: AbortController; live: LiveDoSorteio | null; devolvida: boolean; t: Tentativa }
+
+/** A espera foi cancelada (opção desligada, conta parou, HDeck fechando). */
+class Cancelado extends Error {}
+
 /**
  * RN-103: entra sozinho nos sorteios das lives que o jogo anuncia, nas contas com a opção ligada.
- * Lê o painel de eventos, abre a live do sorteio escondida, manda "!sorteio" no chat, espera o jogo
- * confirmar a participação e deixa a live como estava (fecha se não estava aberta). Um sorteio por conta
- * de cada vez; cada sorteio é tentado no máximo 3 vezes.
+ * Procura sorteios novos no painel de eventos na hora em que a conta passa a valer e depois a cada 5 min;
+ * achou um, abre a live do sorteio escondida, manda "!sorteio" no chat, acompanha o painel até o jogo
+ * confirmar a participação (a cada 15 s) e deixa a live como estava (fecha se não estava aberta). Um sorteio
+ * por conta de cada vez; cada sorteio é tentado no máximo 3 vezes. Desligar a opção (ou a conta parar, ou o
+ * HDeck fechar) cancela na hora a participação em curso: nenhuma mensagem sai depois disso, a live volta ao
+ * que era uma vez só, e nenhum temporizador fica pendente.
  */
 export class SorteiosAutomaticos {
-  private timer: Cancelar | null = null
+  private readonly agendas = new Map<string, Agenda>()
   private readonly tentativas = new Map<string, Tentativa>()
-  private readonly ocupadas = new Set<string>()
-  /** A live que cada sorteio em andamento está usando (para devolver também se o HDeck parar no meio). */
-  private readonly livesEmUso = new Map<string, LiveDoSorteio>()
-  private lendo = false
-  private parado = false
+  private readonly participacoes = new Map<string, Participacao>()
+  private parado = true
 
   constructor(
     private readonly relogio: Relogio,
@@ -115,50 +134,108 @@ export class SorteiosAutomaticos {
 
   iniciar(): void {
     this.parado = false
-    this.timer ??= this.relogio.aCada(LER_SORTEIOS_A_CADA_MS, () => void this.varrer())
+    this.sincronizar()
   }
 
   parar(): void {
     this.parado = true
-    this.timer?.()
-    this.timer = null
-    // Parado no meio de um sorteio, a espera em curso não volta: a live usada é devolvida agora, senão a
-    // criada para o sorteio ficaria salva e ligada e abriria na próxima vez como uma live comum.
-    for (const l of this.livesEmUso.values()) this.p.devolverLive(l)
-    this.livesEmUso.clear()
+    for (const id of [...this.agendas.keys()]) this.desligarConta(id)
+    // Participações de conta que já tinha saído da agenda (ex.: desligando agora) também param.
+    for (const id of [...this.participacoes.keys()]) this.cancelarParticipacao(id)
+  }
+
+  /**
+   * Confere quais contas valem agora (o motor chama a cada mudança de estado). A que passou a valer é lida
+   * na hora; a que deixou de valer perde o temporizador e a participação em curso é cancelada.
+   */
+  sincronizar(): void {
+    if (this.parado) return
+    const valem = new Set(this.p.contas())
+    for (const id of valem)
+      if (!this.agendas.has(id)) {
+        this.agendas.set(id, { timer: null, lendo: false, semPainel: 0 })
+        this.agendar(id, 0)
+      }
+    for (const id of [...this.agendas.keys()]) if (!valem.has(id)) this.desligarConta(id)
   }
 
   /** Contas com um sorteio em andamento (diagnóstico e testes). */
   emAndamento(): string[] {
-    return [...this.ocupadas]
+    return [...this.participacoes.keys()]
   }
 
+  /** Contas com a procura agendada (diagnóstico e testes). */
+  agendadas(): string[] {
+    return [...this.agendas].filter(([, a]) => a.timer !== null).map(([id]) => id)
+  }
+
+  /** Lê agora o painel de todas as contas que valem (testes e diagnóstico; o normal é a agenda). */
   async varrer(): Promise<void> {
-    if (this.lendo || this.parado) return
-    this.lendo = true
-    try {
-      for (const contaId of this.p.contas()) {
-        if (this.ocupadas.has(contaId)) continue
-        let lidos: SorteioLido[] | null = null
-        try {
-          lidos = limpar(await this.p.lerSorteios(contaId))
-        } catch {
-          lidos = null
-        }
-        if (!lidos) continue
-        this.esquecerSumidos(contaId, lidos)
-        const agora = this.relogio.agora()
-        const alvo = lidos.find((s) => {
-          if (s.participando || s.meu) return false
-          const t = this.tentativas.get(chave(contaId, s))
-          if (!t) return true
-          return !t.emCurso && t.vezes < TENTATIVAS_POR_SORTEIO && agora - t.ultimaEm >= REPETIR_APOS_MS
-        })
-        if (alvo) void this.participar(contaId, alvo)
-      }
-    } finally {
-      this.lendo = false
+    if (this.parado) return
+    this.sincronizar()
+    await Promise.all([...this.agendas.keys()].map((id) => this.procurar(id)))
+  }
+
+  private desligarConta(id: string): void {
+    const a = this.agendas.get(id)
+    a?.timer?.()
+    this.agendas.delete(id)
+    this.cancelarParticipacao(id)
+  }
+
+  private agendar(id: string, ms: number): void {
+    const a = this.agendas.get(id)
+    if (!a) return
+    a.timer?.()
+    a.timer = this.relogio.depois(ms, () => {
+      a.timer = null
+      void this.procurar(id)
+    })
+  }
+
+  /** Uma leitura do painel de uma conta; a próxima só é agendada quando esta termina (nada se acumula). */
+  private async procurar(contaId: string): Promise<void> {
+    const a = this.agendas.get(contaId)
+    if (!a || a.lendo) return
+    // Com um sorteio em andamento, quem lê o painel é o acompanhamento dele; a procura volta quando ele acabar.
+    if (this.participacoes.has(contaId)) {
+      a.timer?.()
+      a.timer = null
+      return
     }
+    a.timer?.()
+    a.timer = null
+    a.lendo = true
+    const inicio = this.relogio.agora()
+    // A próxima procura conta do começo desta: o intervalo fica em 5 min mesmo com a leitura demorando.
+    const daqui = (ms: number) => Math.max(0, ms - (this.relogio.agora() - inicio))
+    let lidos: SorteioLido[] | null = null
+    try {
+      lidos = limpar(await this.p.lerSorteios(contaId))
+    } catch {
+      lidos = null
+    } finally {
+      a.lendo = false
+    }
+    if (this.agendas.get(contaId) !== a) return // a conta deixou de valer durante a leitura
+    a.semPainel = lidos ? 0 : a.semPainel + 1
+    if (!lidos) {
+      this.agendar(
+        contaId,
+        daqui(a.semPainel <= RELEITURAS_SEM_PAINEL ? RELER_SEM_PAINEL_MS : PROCURAR_SORTEIOS_A_CADA_MS),
+      )
+      return
+    }
+    this.esquecerSumidos(contaId, lidos)
+    const agora = this.relogio.agora()
+    const alvo = lidos.find((s) => {
+      if (s.participando || s.meu) return false
+      const t = this.tentativas.get(chave(contaId, s))
+      if (!t) return true
+      return !t.emCurso && t.vezes < TENTATIVAS_POR_SORTEIO && agora - t.ultimaEm >= REPETIR_APOS_MS
+    })
+    if (alvo) void this.participar(contaId, alvo)
+    else this.agendar(contaId, daqui(PROCURAR_SORTEIOS_A_CADA_MS))
   }
 
   /** O sorteio que sumiu do painel acabou: se outro com o mesmo canal aparecer, é novo. */
@@ -168,8 +245,39 @@ export class SorteiosAutomaticos {
       if (k.startsWith(`${contaId}|`) && !vistos.has(k) && !t.emCurso) this.tentativas.delete(k)
   }
 
-  private esperar(ms: number): Promise<void> {
-    return new Promise((r) => this.relogio.depois(ms, r))
+  /** Espera cancelável: o temporizador sai da fila quando o sinal é cancelado. */
+  private esperar(ms: number, sinal: AbortSignal): Promise<void> {
+    return new Promise((ok, falhou) => {
+      if (sinal.aborted) return falhou(new Cancelado())
+      const aoCancelar = () => {
+        cancelar()
+        falhou(new Cancelado())
+      }
+      const cancelar = this.relogio.depois(ms, () => {
+        sinal.removeEventListener('abort', aoCancelar)
+        ok()
+      })
+      sinal.addEventListener('abort', aoCancelar, { once: true })
+    })
+  }
+
+  /** Cancela a participação da conta e devolve a live na hora (o HDeck pode estar fechando). */
+  private cancelarParticipacao(contaId: string): void {
+    const run = this.participacoes.get(contaId)
+    if (!run) return
+    this.participacoes.delete(contaId)
+    run.ctrl.abort()
+    this.devolver(run)
+    // Cancelada não conta como tentativa: ligando de novo, o mesmo sorteio é tentado na hora.
+    run.t.emCurso = false
+    run.t.vezes--
+    run.t.ultimaEm = 0
+  }
+
+  private devolver(run: Participacao): void {
+    if (run.devolvida) return
+    run.devolvida = true
+    if (run.live) this.p.devolverLive(run.live)
   }
 
   async participar(contaId: string, s: SorteioLido): Promise<boolean> {
@@ -179,94 +287,109 @@ export class SorteiosAutomaticos {
     t.ultimaEm = this.relogio.agora()
     t.emCurso = true
     this.tentativas.set(k, t)
-    this.ocupadas.add(contaId)
+    const run: Participacao = { ctrl: new AbortController(), live: null, devolvida: false, t }
+    this.participacoes.set(contaId, run)
+    let r: Awaited<ReturnType<SorteiosAutomaticos['tentar']>> | 'erro' = 'erro'
     try {
-      const r = await this.tentar(contaId, s, (l) => {
-        this.livesEmUso.set(contaId, l)
-      })
+      r = await this.tentar(contaId, s, run)
+    } catch (e) {
+      if (e instanceof Cancelado) r = 'parado'
+      else this.log.aviso('sorteio da live falhou', { erro: String(e) })
+    } finally {
+      if (this.participacoes.get(contaId) === run) this.participacoes.delete(contaId)
+      this.devolver(run)
+      if (!run.ctrl.signal.aborted) {
+        t.emCurso = false
+        t.ultimaEm = this.relogio.agora()
+      }
+    }
+    // Cancelado (opção desligada, conta parou, HDeck fechando) não é falha: só vai para o registro.
+    if (r === 'parado') this.log.info('sorteio da live cancelado', { plataforma: s.plataforma })
+    else {
       this.p.concluiu(contaId, s.nome, s.plataforma, r === 'confirmado', r)
       if (r === 'confirmado') t.vezes = TENTATIVAS_POR_SORTEIO
-      return r === 'confirmado'
-    } catch (e) {
-      this.log.aviso('sorteio da live falhou', { erro: String(e) })
-      this.p.concluiu(contaId, s.nome, s.plataforma, false, 'erro')
-      return false
-    } finally {
-      const usada = this.livesEmUso.get(contaId)
-      this.livesEmUso.delete(contaId)
-      if (usada) this.p.devolverLive(usada)
-      t.emCurso = false
-      t.ultimaEm = this.relogio.agora()
-      this.ocupadas.delete(contaId)
     }
+    // Acabou: a procura volta (logo, se houver outro sorteio no painel esperando a vez).
+    if (!run.ctrl.signal.aborted) this.agendar(contaId, 0)
+    return r === 'confirmado'
   }
 
   private async tentar(
     contaId: string,
     s: SorteioLido,
-    guardar: (l: LiveDoSorteio) => void,
+    run: Participacao,
   ): Promise<'confirmado' | 'sem_link' | 'live_nao_abriu' | 'sem_chat' | 'nao_confirmou' | 'parado'> {
-    const url =
-      (await Promise.race([
-        this.p.linkDoCartao(contaId, s).catch(() => null),
-        this.esperar(ESPERA_LINK_MS).then(() => null),
-      ])) ?? linkPeloNome(s.plataforma, s.nome)
+    const sinal = run.ctrl.signal
+    // O prazo do link sai da fila assim que o link chega (ou a participação é cancelada).
+    const fimDoPrazo = new AbortController()
+    const prazo = this.esperar(ESPERA_LINK_MS, AbortSignal.any([sinal, fimDoPrazo.signal])).then(
+      () => null,
+      () => null,
+    )
+    const link = await Promise.race([this.p.linkDoCartao(contaId, s, sinal).catch(() => null), prazo])
+    fimDoPrazo.abort()
+    const url = link ?? linkPeloNome(s.plataforma, s.nome)
+    if (!this.vale(contaId, sinal)) return 'parado'
     if (!url) return 'sem_link'
     const live = this.p.abrirLive(contaId, url)
     if (!live) return 'live_nao_abriu'
-    guardar(live)
+    run.live = live
     // A live precisa estar tocando (página carregada, logada) para o chat existir.
     let espera = 0
     while (this.p.estadoLive(live.liveId) !== 'tocando') {
-      if (!this.vale(contaId)) return 'parado'
       if (espera >= ESPERA_LIVE_MS) return 'live_nao_abriu'
-      await this.esperar(CONFERIR_LIVE_MS)
+      await this.esperar(CONFERIR_LIVE_MS, sinal)
       espera += CONFERIR_LIVE_MS
+      if (!this.vale(contaId, sinal)) return 'parado'
     }
-    if (!this.vale(contaId)) return 'parado'
     // O chat só aceita mensagem de quem segue o canal: segue antes (se ainda não segue) e espera um pouco.
     const seguiu = await this.p.seguirCanal(live.liveId).catch((): ResultadoSeguir => 'nao_seguiu')
+    if (!this.vale(contaId, sinal)) return 'parado'
     if (seguiu !== 'ja_segue') this.log.info('seguir o canal do sorteio', { resultado: seguiu })
-    if (seguiu === 'seguiu') {
-      await this.esperar(ESPERA_APOS_SEGUIR_MS)
-      if (!this.vale(contaId)) return 'parado'
-    }
-    let enviou = await this.enviar(live.liveId)
+    if (seguiu === 'seguiu') await this.esperar(ESPERA_APOS_SEGUIR_MS, sinal)
+    let enviou = await this.enviar(contaId, live.liveId, sinal)
+    if (enviou === 'parado') return 'parado'
     if (enviou === 'sem_chat') return 'sem_chat'
+    // Acompanhamento: lê o painel a cada 15 s até o jogo confirmar (não é a procura de 5 min).
     let passou = 0
     let reenviou = false
     while (passou < CONFIRMAR_ATE_MS) {
-      await this.esperar(CONFIRMAR_A_CADA_MS)
+      await this.esperar(CONFIRMAR_A_CADA_MS, sinal)
       passou += CONFIRMAR_A_CADA_MS
-      if (!this.vale(contaId)) return 'parado'
+      if (!this.vale(contaId, sinal)) return 'parado'
       const agora = limpar(await this.p.lerSorteios(contaId).catch(() => null))
-      const este = agora?.find(
-        (x) => x.plataforma === s.plataforma && chave(contaId, x) === chave(contaId, s),
-      )
+      if (!this.vale(contaId, sinal)) return 'parado'
+      const este = agora?.find((x) => chave(contaId, x) === chave(contaId, s))
       if (este?.participando) return 'confirmado'
       // Sumiu do painel: o sorteio acabou.
       if (agora && !este) return 'nao_confirmou'
-      if (!reenviou && (passou >= REENVIAR_APOS_MS || enviou !== 'enviado') && this.vale(contaId)) {
+      if (!reenviou && (passou >= REENVIAR_APOS_MS || enviou !== 'enviado')) {
         reenviou = true
-        enviou = await this.enviar(live.liveId)
+        enviou = await this.enviar(contaId, live.liveId, sinal)
+        if (enviou === 'parado') return 'parado'
       }
     }
     return 'nao_confirmou'
   }
 
-  /** A tentativa só segue com a opção ainda ligada, a conta rodando e o HDeck aberto. */
-  private vale(contaId: string): boolean {
-    return !this.parado && this.p.contas().includes(contaId)
+  /** A tentativa só segue com a opção ainda ligada, a conta rodando, o HDeck aberto e nada cancelado. */
+  private vale(contaId: string, sinal: AbortSignal): boolean {
+    return !sinal.aborted && !this.parado && this.p.contas().includes(contaId)
   }
 
-  /** A página da live pode ainda estar montando o chat: tenta algumas vezes. */
-  private async enviar(liveId: string): Promise<ResultadoChat> {
+  /** A página da live pode ainda estar montando o chat: tenta algumas vezes. Cancelado, não manda mais nada. */
+  private async enviar(
+    contaId: string,
+    liveId: string,
+    sinal: AbortSignal,
+  ): Promise<ResultadoChat | 'parado'> {
     let r: ResultadoChat = 'sem_pagina'
     for (let i = 0; i < 4; i++) {
+      if (!this.vale(contaId, sinal)) return 'parado'
       r = await this.p.enviarNoChat(liveId, COMANDO_SORTEIO).catch((): ResultadoChat => 'nao_enviou')
       this.log.info('mensagem do sorteio no chat', { tentativa: i + 1, resultado: r })
       if (r === 'enviado') return r
-      await this.esperar(CONFERIR_LIVE_MS)
+      await this.esperar(CONFERIR_LIVE_MS, sinal)
     }
     return r
   }
