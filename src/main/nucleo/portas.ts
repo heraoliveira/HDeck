@@ -13,6 +13,7 @@ import type {
   PlataformaLive,
   TextoVigiado,
 } from '@shared/tipos/dominio.ts'
+import type { EstadoCanal } from './lives/estado-canal.ts'
 import type { QualidadeLive } from './lives/qualidade.ts'
 import type { ResultadoChat, ResultadoSeguir, SorteioLido } from './lives/sorteio.ts'
 
@@ -143,6 +144,11 @@ export interface FabricaLives {
   abrirLogin(contaId: string, plataforma: PlataformaLive): void
   /** Live aberta na janela de lives agora (processo dela), para o consumo contar na conta e na live. */
   exibidaAgora?(): { liveId: string; pid: number } | null
+  /**
+   * RN-096: o estado público do canal (página pública da Twitch, API pública da Kick), sem login e sem a
+   * página da live; null = não deu para saber.
+   */
+  estadoDoCanal?(plataforma: PlataformaLive, canal: string): Promise<EstadoCanal>
 }
 
 export type LinhaMetrica = { contaId: string; minuto: number; ramMb: number; cpuPct: number; estado: string }

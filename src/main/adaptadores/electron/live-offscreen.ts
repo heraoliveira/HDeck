@@ -2,8 +2,9 @@ import { type SeletoresPlataforma, seletoresDasLives } from '@shared/dados/catal
 import { PADROES } from '@shared/dados/padroes-config.ts'
 import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import { dominioDe, dominioPertence } from '@shared/util/texto.ts'
-import { BrowserWindow, nativeImage, shell, type WebContents, WebContentsView } from 'electron'
+import { BrowserWindow, nativeImage, session, shell, type WebContents, WebContentsView } from 'electron'
 import { z } from 'zod'
+import { type EstadoCanal, lerEstadoCanal, urlEstadoCanal } from '../../nucleo/lives/estado-canal.ts'
 import {
   escolherVariante,
   filtrarPlaylistMestre,
@@ -485,7 +486,7 @@ export class FabricaLivesElectron implements FabricaLives {
   private readonly ocultas = new Map<string, PaginaLiveElectron>()
 
   criar(live: Live, eventos: EventosLive): PaginaLive {
-    this.log.info('abrindo live', { plataforma: live.plataforma })
+    this.log.info('abrindo live', { plataforma: live.plataforma, canal: live.canal })
     const p = new PaginaLiveElectron(
       live,
       this.seletores[live.plataforma],
@@ -520,6 +521,25 @@ export class FabricaLivesElectron implements FabricaLives {
     const caminho = new URL(url).pathname
     if (!caminho.startsWith(prefixo)) return null
     return decodeURIComponent(caminho.slice(prefixo.length).split('/')[0] ?? '') || null
+  }
+
+  /**
+   * RN-096: estado público do canal, numa sessão à parte, só em memória e sem cookies (nenhum login vai junto).
+   * Na live falsa dos testes não consulta nada.
+   */
+  async estadoDoCanal(plataforma: PlataformaLive, canal: string): Promise<EstadoCanal> {
+    if (this.urlDeTeste) return null
+    try {
+      const r = await session.fromPartition('hdeck-estado-canal').fetch(urlEstadoCanal(plataforma, canal), {
+        headers: { accept: plataforma === 'kick' ? 'application/json' : 'text/html' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (r.status !== 200) return null
+      return lerEstadoCanal(plataforma, canal, await r.text())
+    } catch {
+      return null
+    }
   }
 
   /** A live aberta na janela de lives (definida pelo index). */

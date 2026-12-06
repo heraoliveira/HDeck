@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { ControleLives, classificarLeitura, ENCERRAR_SEM_AO_VIVO } from '../../src/main/nucleo/lives/lives.ts'
+import {
+  CANAL_A_CADA_MS,
+  CANAL_CONFIRMAR_MS,
+  CANAL_DEPOIS_DE_RECARREGAR_MS,
+  ControleLives,
+  classificarLeitura,
+  ENCERRAR_SEM_AO_VIVO,
+  LEITURA_LIMITE_MS,
+} from '../../src/main/nucleo/lives/lives.ts'
 import type { EstadoLidoLive } from '../../src/main/nucleo/portas.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
 import type { Live } from '../../src/shared/tipos/dominio.ts'
@@ -510,5 +518,98 @@ describe('lives: qualidade vigente nas recargas (RN-085, RN-093)', () => {
     })
     m.definirLives([])
     expect(m.c.qualidades()).toEqual({})
+  })
+})
+
+describe('lives: página parada no "ao vivo" depois que a live acabou (RN-096)', () => {
+  /** O tempo passa (as leituras de 30 s rodam sozinhas) e as respostas chegam. */
+  async function passar(m: ReturnType<typeof montar>, ms: number) {
+    m.r.avancar(ms)
+    await esvaziarPromessas()
+    await m.c.ler('a')
+  }
+
+  /** Live "a" tocando, com a página ainda mostrando ao vivo (o layout que ficou de quando estava no ar). */
+  async function tocandoParada() {
+    const m = montar()
+    const p = m.pagina()
+    p.ev.carregou('x')
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('tocando')
+    return { m, p }
+  }
+
+  it('RN-096 canal offline na página pública duas vezes seguidas recarrega a página da live, que então encerra', async () => {
+    const { m, p } = await tocandoParada()
+    m.fab.estadoCanal = 'offline'
+    await m.c.ler('a') // ainda não é hora de consultar
+    expect(m.fab.consultasCanal).toEqual([])
+    await passar(m, CANAL_A_CADA_MS)
+    expect(m.fab.consultasCanal).toEqual(['twitch:canala'])
+    expect(p.carregamentos).toHaveLength(1) // uma vez só não basta
+    await passar(m, CANAL_CONFIRMAR_MS)
+    expect(m.fab.consultasCanal).toHaveLength(2)
+    expect(p.carregamentos).toHaveLength(2) // recarregou o canal
+    expect(m.registro).toContain(
+      'canal offline, mas a página da live segue como ao vivo; recarregando a live',
+    )
+    expect(m.c.estado('a')).toBe('tocando') // a consulta sozinha não encerra
+    expect(m.avisos).toEqual([])
+    // A página nova mostra a tela do canal offline tocando o vídeo gravado: encerra pela leitura normal.
+    p.estadoLido = { ...OFFLINE, gravado: true }
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('encerrada')
+    expect(m.avisos).toEqual(['encerrou:a'])
+  })
+
+  it('RN-096 canal ao vivo ou consulta sem resposta não mexe na live; a próxima consulta é em 5 min', async () => {
+    const { m, p } = await tocandoParada()
+    for (const e of ['ao_vivo', null, 'offline', 'ao_vivo', 'offline', null] as const) {
+      m.fab.estadoCanal = e
+      await passar(m, CANAL_A_CADA_MS)
+    }
+    expect(m.fab.consultasCanal).toHaveLength(6)
+    expect(p.carregamentos).toHaveLength(1) // offline nunca duas vezes seguidas
+    expect(m.c.estado('a')).toBe('tocando')
+  })
+
+  it('RN-096 página que continua ao vivo depois de recarregar não entra em ciclo de recargas: próxima consulta em 1 h', async () => {
+    const { m, p } = await tocandoParada()
+    m.fab.estadoCanal = 'offline'
+    await passar(m, CANAL_A_CADA_MS)
+    await passar(m, CANAL_CONFIRMAR_MS)
+    expect(p.carregamentos).toHaveLength(2)
+    const consultas = m.fab.consultasCanal.length
+    for (let i = 0; i < 10; i++) {
+      await passar(m, CANAL_A_CADA_MS)
+    }
+    expect(m.fab.consultasCanal).toHaveLength(consultas)
+    expect(p.carregamentos).toHaveLength(2)
+    expect(m.c.estado('a')).toBe('tocando')
+    await passar(m, CANAL_DEPOIS_DE_RECARREGAR_MS)
+    expect(m.fab.consultasCanal).toHaveLength(consultas + 1)
+  })
+
+  it('RN-096 leitura que não responde em 20 s é falha de leitura e não prende as próximas leituras', async () => {
+    const { m, p } = await tocandoParada()
+    p.segurar = true
+    const presa = m.c.ler('a')
+    m.r.avancar(LEITURA_LIMITE_MS)
+    await presa
+    expect(m.c.estado('a')).toBe('tocando')
+    // A próxima leitura acontece (antes, a leitura presa deixava a live "tocando" para sempre).
+    p.segurar = false
+    p.estadoLido = { ...OFFLINE, gravado: true }
+    await m.c.ler('a')
+    expect(m.c.estado('a')).toBe('encerrada')
+  })
+
+  it('RN-096 a página que não responde também é recarregada quando o canal está offline', async () => {
+    const { m, p } = await tocandoParada()
+    m.fab.estadoCanal = 'offline'
+    p.falhar = new Error('a página não respondeu')
+    await passar(m, CANAL_A_CADA_MS)
+    await passar(m, CANAL_CONFIRMAR_MS)
+    expect(p.carregamentos).toHaveLength(2)
   })
 })

@@ -1,6 +1,7 @@
 import type { Config } from '@shared/config/esquema.ts'
 import type { EstadoLive, Live } from '@shared/tipos/dominio.ts'
 import type { Cancelar, EstadoLidoLive, FabricaLives, Log, PaginaLive, Relogio } from '../portas.ts'
+import type { EstadoCanal } from './estado-canal.ts'
 import type { QualidadeLive } from './qualidade.ts'
 import type { ResultadoChat, ResultadoSeguir } from './sorteio.ts'
 
@@ -64,6 +65,11 @@ type Viva = {
   qualidade: QualidadeLive | null
   /** RN-090: quando o botão de bônus foi procurado pela última vez; null = ainda não nesta página. */
   bonusEm: number | null
+  /** RN-096: quando o estado público do canal pode ser consultado de novo. */
+  canalEm: number
+  /** RN-096: consultas seguidas em que o canal estava offline com a live tocando. */
+  canalOffline: number
+  consultandoCanal: boolean
 }
 
 const LER_A_CADA_MS = 30_000
@@ -81,6 +87,14 @@ const REGISTRAR_DESCONHECIDAS = 3
 export const ENCERRAR_SEM_AO_VIVO = 6
 /** RN-090: de quanto em quanto tempo a live tocando procura o botão de resgatar bônus. */
 export const BONUS_A_CADA_MS = 5 * 60_000
+/** RN-096: leitura da página que não responde neste tempo é uma falha de leitura (não prende as próximas). */
+export const LEITURA_LIMITE_MS = 20_000
+/** RN-096: de quanto em quanto tempo a live tocando confere o estado público do canal. */
+export const CANAL_A_CADA_MS = 5 * 60_000
+/** RN-096: canal visto offline confere de novo neste tempo antes de recarregar a página. */
+export const CANAL_CONFIRMAR_MS = 60_000
+/** RN-096: depois de recarregar a página pelo estado do canal, a próxima consulta só depois deste tempo. */
+export const CANAL_DEPOIS_DE_RECARREGAR_MS = 60 * 60_000
 
 /**
  * Lives da Twitch e da Kick (Seção 8). Decide quais páginas de live existem e reage ao que elas
@@ -253,6 +267,11 @@ export class ControleLives {
     const r = await this.lerPagina(v, pagina)
     // A conferência sempre abre uma página nova, então `atual` também descarta leituras de antes dela.
     if (!this.atual(v, pagina)) return
+    await this.tratarLeitura(v, pagina, r)
+    if (this.atual(v, pagina) && v.estado === 'tocando') await this.conferirCanal(v, pagina)
+  }
+
+  private async tratarLeitura(v: Viva, pagina: PaginaLive, r: Leitura): Promise<void> {
     if (r === 'estado_desconhecido') {
       v.desconhecidas++
       const l = v.lido
@@ -308,6 +327,44 @@ export class ControleLives {
     if (clicou && this.atual(v, pagina)) this.avisos.bonus?.(v.live)
   }
 
+  /**
+   * RN-096: a página da live aberta há horas pode ficar parada no layout de "ao vivo" depois que a transmissão
+   * acaba (ou parar de responder). A cada 5 min a live tocando confere o estado público do canal; offline duas
+   * vezes seguidas (1 min entre elas), recarrega a página, e a página nova decide pelas leituras normais. A
+   * consulta sozinha nunca encerra a live; depois de recarregar, a próxima só em 1 h (nada de ciclo de recargas).
+   */
+  private async conferirCanal(v: Viva, pagina: PaginaLive): Promise<void> {
+    if (!this.fabrica.estadoDoCanal || v.consultandoCanal || this.relogio.agora() < v.canalEm) return
+    v.consultandoCanal = true
+    let e: EstadoCanal = null
+    try {
+      e = await this.fabrica.estadoDoCanal(v.live.plataforma, v.live.canal)
+    } catch {
+      e = null
+    } finally {
+      v.consultandoCanal = false
+    }
+    if (!this.atual(v, pagina) || v.estado !== 'tocando') return
+    const agora = this.relogio.agora()
+    if (e !== 'offline') {
+      v.canalOffline = 0
+      v.canalEm = agora + CANAL_A_CADA_MS
+      return
+    }
+    if (++v.canalOffline < 2) {
+      v.canalEm = agora + CANAL_CONFIRMAR_MS
+      return
+    }
+    this.log.aviso('canal offline, mas a página da live segue como ao vivo; recarregando a live', {
+      plataforma: v.live.plataforma,
+      canal: v.live.canal,
+      lido: v.lido,
+    })
+    v.canalOffline = 0
+    v.canalEm = agora + CANAL_DEPOIS_DE_RECARREGAR_MS
+    this.carregar(v)
+  }
+
   private abrir(live: Live): void {
     const viva: Viva = {
       live,
@@ -324,6 +381,9 @@ export class ControleLives {
       lido: null,
       qualidade: null,
       bonusEm: null,
+      canalEm: this.relogio.agora() + CANAL_A_CADA_MS,
+      canalOffline: 0,
+      consultandoCanal: false,
     }
     this.vivas.set(live.id, viva)
     this.abrirPagina(viva)
@@ -382,17 +442,29 @@ export class ControleLives {
     return this.vivas.get(v.live.id) === v && v.pagina === pagina
   }
 
+  /** Uma leitura da página; a que não responde em 20 s é falha de leitura e não prende as próximas (RN-096). */
   private async lerPagina(v: Viva, pagina: PaginaLive): Promise<Leitura> {
     v.lendo = true
     v.lido = null
+    let cancelar: Cancelar | null = null
     try {
-      const l = await pagina.lerEstado()
+      const leitura = pagina.lerEstado()
+      leitura.catch(() => {}) // resposta que chega depois do limite é ignorada
+      const limite = new Promise<never>((_, falhar) => {
+        cancelar = this.relogio.depois(LEITURA_LIMITE_MS, () => falhar(new Error('a página não respondeu')))
+      })
+      const l = await Promise.race([leitura, limite])
       v.lido = l
       return classificarLeitura(l)
     } catch (e) {
-      this.log.info('falha ao ler a live', { plataforma: v.live.plataforma, erro: String(e) })
+      this.log.info('falha ao ler a live', {
+        plataforma: v.live.plataforma,
+        canal: v.live.canal,
+        erro: String(e),
+      })
       return 'estado_desconhecido'
     } finally {
+      ;(cancelar as Cancelar | null)?.()
       v.lendo = false
     }
   }
@@ -414,6 +486,7 @@ export class ControleLives {
 
   /** RN-088 e RN-089: a live acabou de ser vista encerrada. */
   private encerrou(v: Viva): void {
+    this.log.info('live encerrada', { plataforma: v.live.plataforma, canal: v.live.canal, lido: v.lido })
     this.avisos.encerrou(v.live)
     v.encerradaEm = this.relogio.agora()
     if (this.config().lives.desligarEncerrada) this.fecharPagina(v)

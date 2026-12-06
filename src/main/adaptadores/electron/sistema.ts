@@ -49,8 +49,21 @@ export class SistemaElectron implements Sistema {
     }))
   }
 
-  definirMedicao(m: Metrica[] | null): void {
+  /**
+   * Guarda a medição nova. Devolve true se os processos mudaram (conta ou live abriu ou fechou): aí a tela não
+   * deve esperar a próxima leitura do núcleo para mostrar a parte nova (RN-045).
+   */
+  definirMedicao(m: Metrica[] | null): boolean {
+    const chave = (x: Metrica[] | null) =>
+      x
+        ? x
+            .map((p) => p.pid)
+            .sort((a, b) => a - b)
+            .join(',')
+        : ''
+    const mudou = chave(this.medicao) !== chave(m)
     this.medicao = m
+    return mudou
   }
 }
 
