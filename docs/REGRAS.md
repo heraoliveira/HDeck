@@ -73,7 +73,7 @@
 - **RN-042** Espaços nunca se sobrepõem e sempre cabem na área disponível, em qualquer tamanho de janela. (P)
 - **RN-043** A conta ativa tem a borda destacada. Clicar numa conta a torna ativa. (R)
 - **RN-044** Ao abrir um diálogo por cima das contas, elas aparecem como foto e continuam rodando; ao fechar, voltam ao vivo. (P)
-- **RN-045** Painel: estado, tempo online, quedas do dia, recargas, último dado recebido, RAM, CPU e lives de cada conta, de todos os grupos; histórico de 30 dias. RAM e CPU são medidas como no Gerenciador de Tarefas (memória privada; CPU em % do PC inteiro), somando os processos da conta, e atualizam a cada 2 s com o Painel aberto e a cada 5 s fora dele (o motor só mede nesse ritmo). Clicar no consumo da barra de título mostra quanto cada parte usa: cada grupo, a interface, o desenho das contas (GPU) e a base do navegador. (R; alterada D 2026-11-27 e 2026-11-28)
+- **RN-045** Painel: estado, tempo online, quedas do dia, recargas, último dado recebido, RAM, CPU e lives de cada conta, de todos os grupos; histórico de 30 dias. RAM e CPU são medidas como no Gerenciador de Tarefas (memória privada; CPU em % do PC inteiro), somando os processos da conta, e atualizam a cada 2 s com o Painel aberto e a cada 5 s fora dele (o motor só mede nesse ritmo; quando uma conta ou live abre ou fecha, a parte nova aparece logo na medição seguinte, sem esperar outro ciclo). Clicar no consumo da barra de título mostra quanto cada parte usa: cada grupo, a interface, o desenho das contas (GPU) e a base do navegador. (R; alterada D 2026-11-27 e 2026-11-28)
 
 ## 5. Rodar escondido e economia
 
@@ -229,7 +229,7 @@ Transições:
 - [ ] MEDICOES.md atualizado se a mudança mexe em desempenho.
 
 ## Histórico
-- 2026-12-06 · v19 · pedido da dona (live do gratis150ml encerrada há horas seguia ativa): RN-096 alterada (leitura da página com limite de 20 s; a live tocando confere o estado público do canal a cada 5 min e, offline duas vezes seguidas, recarrega a página para a leitura normal decidir) e tabela 7.1.
+- 2026-12-06 · v19 · pedido da dona (live do gratis150ml encerrada há horas seguia ativa): RN-096 alterada (leitura da página com limite de 20 s; a live tocando confere o estado público do canal a cada 5 min e, offline duas vezes seguidas, recarrega a página para a leitura normal decidir) e tabela 7.1; RN-045 detalhada (conta ou live que abre ou fecha atualiza o consumo sem esperar o próximo ciclo).
 - 2026-12-05 · v18 · auditoria de desempenho pedida pela dona: RN-103 alterada (procura sorteios novos na hora e depois a cada 5 min, não mais a cada 20 s; cancelamento na hora; limitação dos sorteios de menos de 5 min); RN-045 detalhada (2 s com o Painel aberto, 5 s fora dele); RN-182 nova (estado só quando muda, medição no ritmo da tela, relógio do painel direito).
 - 2026-12-04 · v17 · RN-103 corrigida: o "!sorteio" vai exato (na Kick saía "!sorteio!sorteio"), o nome do canal sai da frase do cartão e o link da Kick mantém o "_".
 - 2026-12-04 · v16 · pedido da dona: RN-103 e RN-001 alteradas (segue o canal antes do "!sorteio" quando a conta ainda não segue).
