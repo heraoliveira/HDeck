@@ -1,3 +1,4 @@
+import type { EstadoCanal } from '../../src/main/nucleo/lives/estado-canal.ts'
 import type { ResultadoChat, ResultadoSeguir, SorteioLido } from '../../src/main/nucleo/lives/sorteio.ts'
 import type {
   CanaisLocais,
@@ -268,6 +269,13 @@ export class FabricaLivesFalsa implements FabricaLives {
   }
   abrirLogin(contaId: string, plataforma: PlataformaLive): void {
     this.logins.push(`${contaId}:${plataforma}`)
+  }
+  /** RN-096: o que a consulta pública do canal responde (null = não deu para saber). */
+  estadoCanal: EstadoCanal = null
+  consultasCanal: string[] = []
+  async estadoDoCanal(p: PlataformaLive, canal: string): Promise<EstadoCanal> {
+    this.consultasCanal.push(`${p}:${canal}`)
+    return this.estadoCanal
   }
   abertas(): PaginaLiveFalsa[] {
     return this.criadas.filter((p) => !p.fechada)
