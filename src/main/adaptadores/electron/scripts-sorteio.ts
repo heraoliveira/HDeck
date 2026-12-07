@@ -7,19 +7,27 @@ import type { SeletoresSorteio } from '@shared/dados/catalogo.ts'
 
 const json = (v: unknown) => JSON.stringify(v)
 
-/** Sorteios do painel: [{ indice, plataforma, nome, participando, meu }]. Painel escondido = nenhum. */
+/**
+ * Sorteios do painel: [{ indice, plataforma, nome, participando, meu, restante }]. Painel escondido = nenhum.
+ * `restante` = segundos da contagem regressiva do cartão ("m:ss"), ou null se o jogo não mostra.
+ */
 export function scriptLerSorteios(s: SeletoresSorteio): string {
   return `(() => {
     const s = ${json(s)};
     let painel = null;
     try { painel = document.querySelector(s.painel) } catch { return null }
     if (!painel || painel.hidden) return [];
+    const restante = (c) => {
+      const m = s.tempo ? /(\\d+):(\\d{2})/.exec((c.querySelector(s.tempo) || {}).textContent || '') : null;
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
     return [...painel.querySelectorAll(s.cartao)].map((c, i) => ({
       indice: i,
       plataforma: c.querySelector(s.kick) ? 'kick' : 'twitch',
       nome: ((c.querySelector(s.nome) || {}).textContent || '').trim().slice(0, 80),
       participando: c.classList.contains(s.participando),
       meu: c.classList.contains(s.meu),
+      restante: restante(c),
     })).slice(0, 10);
   })()`
 }

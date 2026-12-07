@@ -66,6 +66,8 @@ const seletoresSorteio = z.object({
   painel: z.string().min(1),
   cartao: z.string().min(1),
   nome: z.string().min(1),
+  /** Contagem regressiva do cartão ("m:ss"): separa um sorteio novo do mesmo canal do que já acabou. */
+  tempo: z.string().min(1).optional(),
   kick: z.string().min(1),
   participando: z.string().min(1),
   meu: z.string().min(1),

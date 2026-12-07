@@ -42,6 +42,7 @@ const sorteiosSchema = z
       nome: z.string(),
       participando: z.boolean(),
       meu: z.boolean(),
+      restante: z.number().int().min(0).nullable().default(null),
     }),
   )
   .max(10)

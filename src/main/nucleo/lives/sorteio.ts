@@ -12,6 +12,8 @@ export type SorteioLido = {
   participando: boolean
   /** O sorteio é da própria conta (não se participa). */
   meu: boolean
+  /** Segundos que faltam na contagem regressiva do cartão (null/ausente = o jogo não mostra). */
+  restante?: number | null
 }
 
 /** Resultado de mandar uma mensagem no chat da live. */
@@ -70,6 +72,13 @@ const REENVIAR_APOS_MS = 90_000
 /** Uma tentativa que não confirmou só se repete depois disto, no máximo 3 vezes por sorteio. */
 export const REPETIR_APOS_MS = 10 * 60_000
 export const TENTATIVAS_POR_SORTEIO = 3
+/**
+ * Folga para comparar o fim de um sorteio entre duas leituras (a contagem do cartão é lida com atraso de
+ * alguns segundos): um fim que passou disto do anterior é de um sorteio novo do mesmo canal.
+ */
+const FOLGA_FIM_MS = 60_000
+/** Uma página de live que não responde não prende o sorteio da conta (seguir, mandar a mensagem). */
+export const PRAZO_PAGINA_MS = 30_000
 
 /**
  * RN-103: o canal que o cartão mostra. Com um sorteio só, o jogo escreve a frase inteira ("Sorteio na live
@@ -83,6 +92,10 @@ export function canalDoCartao(texto: string): string {
 /** Os sorteios lidos com o nome do canal limpo (a chave do sorteio não muda quando a frase do cartão muda). */
 const limpar = (lidos: SorteioLido[] | null): SorteioLido[] | null =>
   lidos?.map((s) => ({ ...s, nome: canalDoCartao(s.nome) })) ?? null
+
+/** Quando a contagem do cartão acaba, pelo que falta agora (null = o jogo não mostra a contagem). */
+const fimDo = (s: SorteioLido, agora: number): number | null =>
+  typeof s.restante === 'number' ? agora + s.restante * 1000 : null
 
 const chave = (contaId: string, s: Pick<SorteioLido, 'plataforma' | 'nome'>) =>
   `${contaId}|${s.plataforma}|${s.nome.toLowerCase()}`
@@ -100,7 +113,18 @@ export function linkPeloNome(plataforma: PlataformaLive, nome: string): string |
     : `https://www.twitch.tv/${n.toLowerCase()}`
 }
 
-type Tentativa = { vezes: number; ultimaEm: number; emCurso: boolean }
+/**
+ * Um sorteio já tentado (chave: conta, plataforma e canal). `fim` = quando a contagem do cartão acaba (estimado
+ * na leitura); `confirmado` = o jogo mostrou "você está participando". Com eles, um sorteio novo do mesmo canal
+ * que começa logo depois do anterior (sem o cartão sumir entre duas procuras) não passa por "já feito".
+ */
+type Tentativa = {
+  vezes: number
+  ultimaEm: number
+  emCurso: boolean
+  fim: number | null
+  confirmado: boolean
+}
 
 /** A procura de sorteios novos de uma conta: um temporizador e uma leitura por vez. */
 type Agenda = { timer: Cancelar | null; lendo: boolean; semPainel: number }
@@ -228,6 +252,7 @@ export class SorteiosAutomaticos {
     }
     this.esquecerSumidos(contaId, lidos)
     const agora = this.relogio.agora()
+    this.renovarNovos(contaId, lidos, agora)
     const alvo = lidos.find((s) => {
       if (s.participando || s.meu) return false
       const t = this.tentativas.get(chave(contaId, s))
@@ -243,6 +268,27 @@ export class SorteiosAutomaticos {
     const vistos = new Set(lidos.map((s) => chave(contaId, s)))
     for (const [k, t] of this.tentativas)
       if (k.startsWith(`${contaId}|`) && !vistos.has(k) && !t.emCurso) this.tentativas.delete(k)
+  }
+
+  /**
+   * RN-103: o cartão do mesmo canal pode ser de um sorteio novo (o canal abriu outro logo depois do que a conta
+   * já entrou, e o cartão nunca sumiu do painel). É novo quando o jogo diz que a conta não participa de um
+   * sorteio que ela já tinha confirmado, ou quando a contagem regressiva termina bem depois da anterior.
+   * O novo começa do zero (três tentativas); a contagem do mesmo sorteio só é atualizada.
+   */
+  private renovarNovos(contaId: string, lidos: SorteioLido[], agora: number): void {
+    for (const s of lidos) {
+      const k = chave(contaId, s)
+      const t = this.tentativas.get(k)
+      if (!t || t.emCurso || s.meu) continue
+      const fim = fimDo(s, agora)
+      const novo =
+        (t.confirmado && !s.participando) || (fim !== null && t.fim !== null && fim > t.fim + FOLGA_FIM_MS)
+      if (novo) {
+        this.tentativas.delete(k)
+        this.log.info('sorteio novo no mesmo canal', { plataforma: s.plataforma, canal: s.nome })
+      } else if (fim !== null) t.fim = fim
+    }
   }
 
   /** Espera cancelável: o temporizador sai da fila quando o sinal é cancelado. */
@@ -282,7 +328,14 @@ export class SorteiosAutomaticos {
 
   async participar(contaId: string, s: SorteioLido): Promise<boolean> {
     const k = chave(contaId, s)
-    const t = this.tentativas.get(k) ?? { vezes: 0, ultimaEm: 0, emCurso: false }
+    const t = this.tentativas.get(k) ?? {
+      vezes: 0,
+      ultimaEm: 0,
+      emCurso: false,
+      fim: null,
+      confirmado: false,
+    }
+    t.fim = fimDo(s, this.relogio.agora()) ?? t.fim
     t.vezes++
     t.ultimaEm = this.relogio.agora()
     t.emCurso = true
@@ -307,7 +360,10 @@ export class SorteiosAutomaticos {
     if (r === 'parado') this.log.info('sorteio da live cancelado', { plataforma: s.plataforma })
     else {
       this.p.concluiu(contaId, s.nome, s.plataforma, r === 'confirmado', r)
-      if (r === 'confirmado') t.vezes = TENTATIVAS_POR_SORTEIO
+      if (r === 'confirmado') {
+        t.vezes = TENTATIVAS_POR_SORTEIO
+        t.confirmado = true
+      }
     }
     // Acabou: a procura volta (logo, se houver outro sorteio no painel esperando a vez).
     if (!run.ctrl.signal.aborted) this.agendar(contaId, 0)
@@ -343,7 +399,7 @@ export class SorteiosAutomaticos {
       if (!this.vale(contaId, sinal)) return 'parado'
     }
     // O chat só aceita mensagem de quem segue o canal: segue antes (se ainda não segue) e espera um pouco.
-    const seguiu = await this.p.seguirCanal(live.liveId).catch((): ResultadoSeguir => 'nao_seguiu')
+    const seguiu = await this.comPrazo(this.p.seguirCanal(live.liveId), 'nao_seguiu', sinal)
     if (!this.vale(contaId, sinal)) return 'parado'
     if (seguiu !== 'ja_segue') this.log.info('seguir o canal do sorteio', { resultado: seguiu })
     if (seguiu === 'seguiu') await this.esperar(ESPERA_APOS_SEGUIR_MS, sinal)
@@ -377,6 +433,23 @@ export class SorteiosAutomaticos {
     return !sinal.aborted && !this.parado && this.p.contas().includes(contaId)
   }
 
+  /**
+   * Uma chamada à página da live com prazo: a página travada (ou que recarregou no meio) não segura o sorteio
+   * da conta para sempre; erro ou prazo vencido valem como `falhou`. Cancelado, desiste na hora.
+   */
+  private async comPrazo<T>(p: Promise<T>, falhou: T, sinal: AbortSignal): Promise<T> {
+    const fim = new AbortController()
+    const prazo = this.esperar(PRAZO_PAGINA_MS, AbortSignal.any([sinal, fim.signal])).then(
+      () => falhou,
+      () => falhou,
+    )
+    try {
+      return await Promise.race([p.catch(() => falhou), prazo])
+    } finally {
+      fim.abort()
+    }
+  }
+
   /** A página da live pode ainda estar montando o chat: tenta algumas vezes. Cancelado, não manda mais nada. */
   private async enviar(
     contaId: string,
@@ -386,7 +459,7 @@ export class SorteiosAutomaticos {
     let r: ResultadoChat = 'sem_pagina'
     for (let i = 0; i < 4; i++) {
       if (!this.vale(contaId, sinal)) return 'parado'
-      r = await this.p.enviarNoChat(liveId, COMANDO_SORTEIO).catch((): ResultadoChat => 'nao_enviou')
+      r = await this.comPrazo(this.p.enviarNoChat(liveId, COMANDO_SORTEIO), 'nao_enviou', sinal)
       this.log.info('mensagem do sorteio no chat', { tentativa: i + 1, resultado: r })
       if (r === 'enviado') return r
       await this.esperar(CONFERIR_LIVE_MS, sinal)
