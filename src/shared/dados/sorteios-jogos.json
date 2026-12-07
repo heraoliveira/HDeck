@@ -6,6 +6,7 @@
       "painel": "#rastreio-sorteio",
       "cartao": ".srt",
       "nome": ".srt-n",
+      "tempo": ".srt-t",
       "kick": ".srt-pl.kick",
       "participando": "participando",
       "meu": "meu"

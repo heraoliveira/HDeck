@@ -330,7 +330,9 @@ export class Motor {
         devolverLive: (l) => this.devolverLiveDoSorteio(l),
         concluiu: (id, nome, plataforma, certo, motivo) => {
           d.log.info(certo ? 'entrou no sorteio da live' : 'não entrou no sorteio da live', {
+            conta: this.nomeConta(id),
             plataforma,
+            canal: nome,
             motivo,
           })
           this.avisar(

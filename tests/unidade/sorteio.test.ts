@@ -6,6 +6,7 @@ import {
   type LiveDoSorteio,
   linkPeloNome,
   type PortasSorteio,
+  PRAZO_PAGINA_MS,
   PROCURAR_SORTEIOS_A_CADA_MS,
   RELER_SEM_PAINEL_MS,
   REPETIR_APOS_MS,
@@ -288,25 +289,41 @@ function sozinho(o: { contas?: string[]; sorteios?: SorteioLido[] | null } = {})
     concluidos: [] as string[],
     estadoLive: 'tocando' as EstadoLive,
     link: 'https://kick.com/rushbrr' as string | null,
+    /** false = a página da live não responde ao "seguir" (travou ou recarregou no meio). */
+    seguirResponde: true,
+    /** false = a página da live não responde ao "!sorteio" (a mensagem só sai quando ela voltar). */
+    chatResponde: true,
+    novos: 0,
+    /** Quando a contagem regressiva do cartão acaba (null = o jogo falso não mostra contagem). */
+    fimEm: null as number | null,
   }
   const p: PortasSorteio = {
     contas: () => estado.contas,
     lerSorteios: async () => {
       estado.leituras.push(relogio.agora())
-      return estado.sorteios ? estado.sorteios.map((x) => ({ ...x })) : null
+      const fimEm = estado.fimEm
+      const restante =
+        fimEm === null ? {} : { restante: Math.max(0, Math.round((fimEm - relogio.agora()) / S)) }
+      return estado.sorteios ? estado.sorteios.map((x) => ({ ...x, ...restante })) : null
     },
     linkDoCartao: async () => estado.link,
     abrirLive: () => ({ liveId: 'L', existia: false, ligadaAntes: false }),
     estadoLive: () => estado.estadoLive,
-    enviarNoChat: async (): Promise<ResultadoChat> => {
+    enviarNoChat: (): Promise<ResultadoChat> => {
       estado.mensagens.push(relogio.agora())
-      return 'enviado'
+      return estado.chatResponde ? Promise.resolve('enviado') : new Promise<never>(() => {})
     },
-    seguirCanal: async () => 'ja_segue',
+    seguirCanal: () => (estado.seguirResponde ? Promise.resolve('ja_segue') : new Promise<never>(() => {})),
     devolverLive: (l) => estado.devolvidas.push(l),
     concluiu: (_c, _n, _p, ok, motivo) => estado.concluidos.push(ok ? 'ok' : motivo),
   }
-  const log = { info() {}, aviso() {}, erro() {} }
+  const log = {
+    info(m: string) {
+      if (m === 'sorteio novo no mesmo canal') estado.novos++
+    },
+    aviso() {},
+    erro() {},
+  }
   const s = new SorteiosAutomaticos(relogio, p, log as never)
   return { relogio, estado, s }
 }
@@ -455,5 +472,64 @@ describe('RN-103 procura de sorteios a cada 5 min e cancelamento', () => {
     s.iniciar()
     expect(relogio.pendentes()).toBe(0)
     expect(s.agendadas()).toEqual([])
+  })
+
+  it('RN-103 sorteio novo do mesmo canal logo depois do que a conta entrou: entra de novo', async () => {
+    // O canal abriu outro sorteio e o cartão nunca sumiu do painel entre duas procuras (caso Eograde).
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio({ nome: 'Eograde' })] })
+    s.iniciar()
+    await relogio.avancarAsync(10 * S)
+    expect(estado.mensagens).toHaveLength(1)
+    estado.sorteios = [sorteio({ nome: 'Eograde', participando: true })]
+    await relogio.avancarAsync(16 * S)
+    expect(estado.concluidos).toEqual(['ok'])
+    // Ainda o mesmo sorteio: nada.
+    await relogio.avancarAsync(PROCURAR_SORTEIOS_A_CADA_MS)
+    expect(estado.mensagens).toHaveLength(1)
+    // O jogo diz que a conta não participa do sorteio do mesmo canal: é outro, entra na próxima procura.
+    estado.sorteios = [sorteio({ nome: 'Eograde' })]
+    await relogio.avancarAsync(PROCURAR_SORTEIOS_A_CADA_MS)
+    expect(estado.novos).toBe(1)
+    expect(estado.mensagens).toHaveLength(2)
+    estado.sorteios = [sorteio({ nome: 'Eograde', participando: true })]
+    await relogio.avancarAsync(16 * S)
+    expect(estado.concluidos).toEqual(['ok', 'ok'])
+  })
+
+  it('RN-103 contagem do cartão: o mesmo sorteio que não confirmou espera 10 min; um novo do mesmo canal entra na hora', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.fimEm = relogio.agora() + 20 * 60 * S
+    s.iniciar()
+    await relogio.avancarAsync(CONFIRMAR_ATE_MS + 10 * S)
+    expect(estado.concluidos).toEqual(['nao_confirmou'])
+    const enviadas = estado.mensagens.length
+    // Mesmo sorteio (a contagem só andou): não tenta antes dos 10 min.
+    await relogio.avancarAsync(PROCURAR_SORTEIOS_A_CADA_MS)
+    expect(estado.mensagens).toHaveLength(enviadas)
+    expect(estado.novos).toBe(0)
+    // A contagem voltou para cima: sorteio novo do mesmo canal, tenta na próxima procura.
+    estado.fimEm = relogio.agora() + 15 * 60 * S
+    await relogio.avancarAsync(PROCURAR_SORTEIOS_A_CADA_MS)
+    expect(estado.novos).toBe(1)
+    expect(estado.mensagens.length).toBeGreaterThan(enviadas)
+  })
+
+  it('RN-103 página da live que não responde ao "seguir" não prende o sorteio: em 30 s segue para a mensagem', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.seguirResponde = false
+    s.iniciar()
+    await relogio.avancarAsync(10 * S)
+    expect(estado.mensagens).toHaveLength(0)
+    await relogio.avancarAsync(PRAZO_PAGINA_MS)
+    expect(estado.mensagens).toHaveLength(1)
+  })
+
+  it('RN-103 página que não responde ao "!sorteio" não recebe outro por cima (sem mensagem repetida)', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.chatResponde = false
+    s.iniciar()
+    await relogio.avancarAsync(CONFIRMAR_ATE_MS + PRAZO_PAGINA_MS + 30 * S)
+    expect(estado.mensagens).toHaveLength(1)
+    expect(estado.concluidos).toEqual(['nao_confirmou'])
   })
 })
