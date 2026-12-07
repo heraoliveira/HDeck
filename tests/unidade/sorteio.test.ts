@@ -291,6 +291,8 @@ function sozinho(o: { contas?: string[]; sorteios?: SorteioLido[] | null } = {})
     link: 'https://kick.com/rushbrr' as string | null,
     /** false = a página da live não responde ao "seguir" (travou ou recarregou no meio). */
     seguirResponde: true,
+    /** false = a página da live não responde ao "!sorteio" (a mensagem só sai quando ela voltar). */
+    chatResponde: true,
     novos: 0,
     /** Quando a contagem regressiva do cartão acaba (null = o jogo falso não mostra contagem). */
     fimEm: null as number | null,
@@ -307,9 +309,9 @@ function sozinho(o: { contas?: string[]; sorteios?: SorteioLido[] | null } = {})
     linkDoCartao: async () => estado.link,
     abrirLive: () => ({ liveId: 'L', existia: false, ligadaAntes: false }),
     estadoLive: () => estado.estadoLive,
-    enviarNoChat: async (): Promise<ResultadoChat> => {
+    enviarNoChat: (): Promise<ResultadoChat> => {
       estado.mensagens.push(relogio.agora())
-      return 'enviado'
+      return estado.chatResponde ? Promise.resolve('enviado') : new Promise<never>(() => {})
     },
     seguirCanal: () => (estado.seguirResponde ? Promise.resolve('ja_segue') : new Promise<never>(() => {})),
     devolverLive: (l) => estado.devolvidas.push(l),
@@ -520,5 +522,14 @@ describe('RN-103 procura de sorteios a cada 5 min e cancelamento', () => {
     expect(estado.mensagens).toHaveLength(0)
     await relogio.avancarAsync(PRAZO_PAGINA_MS)
     expect(estado.mensagens).toHaveLength(1)
+  })
+
+  it('RN-103 página que não responde ao "!sorteio" não recebe outro por cima (sem mensagem repetida)', async () => {
+    const { estado, relogio, s } = sozinho({ sorteios: [sorteio()] })
+    estado.chatResponde = false
+    s.iniciar()
+    await relogio.avancarAsync(CONFIRMAR_ATE_MS + PRAZO_PAGINA_MS + 30 * S)
+    expect(estado.mensagens).toHaveLength(1)
+    expect(estado.concluidos).toEqual(['nao_confirmou'])
   })
 })

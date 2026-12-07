@@ -408,7 +408,8 @@ export class SorteiosAutomaticos {
     if (enviou === 'sem_chat') return 'sem_chat'
     // Acompanhamento: lê o painel a cada 15 s até o jogo confirmar (não é a procura de 5 min).
     let passou = 0
-    let reenviou = false
+    // A página que não respondeu ainda pode mandar a mensagem quando voltar: nunca se manda outra por cima.
+    let reenviou = enviou === 'sem_resposta'
     while (passou < CONFIRMAR_ATE_MS) {
       await this.esperar(CONFIRMAR_A_CADA_MS, sinal)
       passou += CONFIRMAR_A_CADA_MS
@@ -435,13 +436,20 @@ export class SorteiosAutomaticos {
 
   /**
    * Uma chamada à página da live com prazo: a página travada (ou que recarregou no meio) não segura o sorteio
-   * da conta para sempre; erro ou prazo vencido valem como `falhou`. Cancelado, desiste na hora.
+   * da conta para sempre; erro vale `falhou`, prazo vencido vale `semResposta` (o script da página não é
+   * cancelado e pode terminar depois). Cancelado, desiste na hora.
    */
-  private async comPrazo<T>(p: Promise<T>, falhou: T, sinal: AbortSignal): Promise<T> {
+  private async comPrazo<T, U = T>(
+    p: Promise<T>,
+    falhou: T,
+    sinal: AbortSignal,
+    semResposta?: U,
+  ): Promise<T | U> {
     const fim = new AbortController()
+    const vencido = (semResposta ?? falhou) as T | U
     const prazo = this.esperar(PRAZO_PAGINA_MS, AbortSignal.any([sinal, fim.signal])).then(
-      () => falhou,
-      () => falhou,
+      () => vencido,
+      () => vencido,
     )
     try {
       return await Promise.race([p.catch(() => falhou), prazo])
@@ -450,18 +458,27 @@ export class SorteiosAutomaticos {
     }
   }
 
-  /** A página da live pode ainda estar montando o chat: tenta algumas vezes. Cancelado, não manda mais nada. */
+  /**
+   * A página da live pode ainda estar montando o chat: tenta algumas vezes. Cancelado, não manda mais nada.
+   * Página que não respondeu no prazo ('sem_resposta'): para de tentar, porque o script abandonado ainda pode
+   * enviar quando ela voltar (nada de "!sorteio" repetido).
+   */
   private async enviar(
     contaId: string,
     liveId: string,
     sinal: AbortSignal,
-  ): Promise<ResultadoChat | 'parado'> {
-    let r: ResultadoChat = 'sem_pagina'
+  ): Promise<ResultadoChat | 'parado' | 'sem_resposta'> {
+    let r: ResultadoChat | 'sem_resposta' = 'sem_pagina'
     for (let i = 0; i < 4; i++) {
       if (!this.vale(contaId, sinal)) return 'parado'
-      r = await this.comPrazo(this.p.enviarNoChat(liveId, COMANDO_SORTEIO), 'nao_enviou', sinal)
+      r = await this.comPrazo(
+        this.p.enviarNoChat(liveId, COMANDO_SORTEIO),
+        'nao_enviou',
+        sinal,
+        'sem_resposta' as const,
+      )
       this.log.info('mensagem do sorteio no chat', { tentativa: i + 1, resultado: r })
-      if (r === 'enviado') return r
+      if (r === 'enviado' || r === 'sem_resposta') return r
       await this.esperar(CONFERIR_LIVE_MS, sinal)
     }
     return r
