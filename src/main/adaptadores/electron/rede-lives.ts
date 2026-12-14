@@ -17,31 +17,29 @@ export const redeDasContas: { daConta: (contaId: string) => RedeDaConta | null; 
 
 const proxyAplicado = new WeakMap<Session, string>()
 
-/** Promessa com prazo: nada aqui pode prender a página da live sem carregar. */
-function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((ok, erro) => {
-    const t = setTimeout(() => erro(new Error('sem resposta')), ms)
-    p.then(
-      (v) => {
-        clearTimeout(t)
-        ok(v)
-      },
-      (e: unknown) => {
-        clearTimeout(t)
-        erro(e)
-      },
-    )
-  })
-}
-
 /** Põe a sessão no proxy da ponte do grupo (vale para tudo o que usar a sessão). */
-async function apontar(s: Session, porta: number): Promise<void> {
+const apontando = new WeakMap<Session, Promise<void>>()
+
+/**
+ * Põe a sessão no proxy da ponte do grupo. Uma troca por vez por sessão (duas páginas da mesma conta
+ * abrindo juntas não se atrapalham), e só fecha as conexões abertas quando a sessão já usava outra ponte
+ * (a conta mudou de grupo): fechar à toa derrubaria a página que acabou de começar a carregar.
+ */
+function apontar(s: Session, porta: number): Promise<void> {
   const regra = `http://127.0.0.1:${porta}`
-  if (proxyAplicado.get(s) === regra) return
-  // Nem localhost sai direto (<-loopback>): tudo passa pela ponte.
-  await s.setProxy({ mode: 'fixed_servers', proxyRules: regra, proxyBypassRules: '<-loopback>' })
-  await s.closeAllConnections()
-  proxyAplicado.set(s, regra)
+  const antes = apontando.get(s) ?? Promise.resolve()
+  const agora = antes
+    .catch(() => {})
+    .then(async () => {
+      const anterior = proxyAplicado.get(s)
+      if (anterior === regra) return
+      // Nem localhost sai direto (<-loopback>): tudo passa pela ponte.
+      await s.setProxy({ mode: 'fixed_servers', proxyRules: regra, proxyBypassRules: '<-loopback>' })
+      if (anterior) await s.closeAllConnections()
+      proxyAplicado.set(s, regra)
+    })
+  apontando.set(s, agora)
+  return agora
 }
 
 /** Sessão (só em memória) que sai pela rede do grupo de uma conta: estado público do canal (RN-096). */
@@ -60,38 +58,41 @@ const scriptsPostos = new WeakMap<WebContents, { id: string; script: string }>()
  * RN-192 nas lives: a página se apresenta como o computador do grupo (Windows, núcleos, fuso, memória e
  * ruído de desenho e áudio), pelo protocolo de depuração do Chromium, antes do primeiro documento.
  */
-async function aplicarDispositivo(wc: WebContents, r: RedeDaConta): Promise<void> {
-  // Sem documento ainda não há processo da página, e o protocolo de depuração espera por ele para sempre:
-  // a página abre em branco (local, sem rede) antes.
-  if (!wc.getURL()) await comLimite(wc.loadURL('about:blank'), 5000)
+/**
+ * Os comandos vão antes da primeira navegação e sem esperar resposta: a página ainda não tem processo, e
+ * o Chromium guarda os comandos e os aplica quando o processo da página nasce, antes do primeiro
+ * documento. Esperar a resposta aqui faria a live esperar à toa (ou para sempre).
+ */
+function aplicarDispositivo(wc: WebContents, r: RedeDaConta): void {
   if (wc.isDestroyed()) return
   const d = wc.debugger
   depuradorFixo.add(wc)
   if (!d.isAttached()) d.attach('1.3')
   const versao = process.versions.chrome ?? ''
-  const tentar = (metodo: string, p: Record<string, unknown>) =>
-    comLimite(d.sendCommand(metodo, p), 3000).catch(() => {})
+  const enviar = (metodo: string, p?: Record<string, unknown>): Promise<unknown> =>
+    d.sendCommand(metodo, p).catch((e: unknown) => {
+      redeDasContas.log?.aviso('a live não aceitou parte do dispositivo do grupo', {
+        metodo,
+        erro: String(e),
+      })
+    })
+  void enviar('Emulation.setUserAgentOverride', {
+    userAgent: wc.getUserAgent(),
+    userAgentMetadata: metadadosDoAgente('Google Chrome', versao, r.perfil),
+  })
+  void enviar('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: r.perfil.nucleos })
+  if (r.fuso) void enviar('Emulation.setTimezoneOverride', { timezoneId: r.fuso })
   const posto = scriptsPostos.get(wc)
-  const script = async () => {
-    if (posto?.script === r.script) return
-    await comLimite(d.sendCommand('Page.enable'), 3000)
-    if (posto) await tentar('Page.removeScriptToEvaluateOnNewDocument', { identifier: posto.id })
-    const novo = (await comLimite(
-      d.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: r.script }),
-      3000,
-    )) as { identifier: string }
-    scriptsPostos.set(wc, { id: novo.identifier, script: r.script })
+  if (posto?.script !== r.script) {
+    void enviar('Page.enable')
+    if (posto?.id) void enviar('Page.removeScriptToEvaluateOnNewDocument', { identifier: posto.id })
+    const marca = { id: '', script: r.script }
+    scriptsPostos.set(wc, marca)
+    void enviar('Page.addScriptToEvaluateOnNewDocument', { source: r.script }).then((v) => {
+      const id = (v as { identifier?: string } | undefined)?.identifier
+      if (id) marca.id = id
+    })
   }
-  // Tudo de uma vez: a live espera por isto antes de carregar.
-  await Promise.all([
-    tentar('Emulation.setUserAgentOverride', {
-      userAgent: wc.getUserAgent(),
-      userAgentMetadata: metadadosDoAgente('Google Chrome', versao, r.perfil),
-    }),
-    tentar('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: r.perfil.nucleos }),
-    r.fuso ? tentar('Emulation.setTimezoneOverride', { timezoneId: r.fuso }) : null,
-    script(),
-  ])
 }
 
 /**
@@ -112,7 +113,7 @@ export async function prepararPaginaDaConta(
     await apontar(session.fromPartition(particao), r.porta)
     if (wc.isDestroyed()) return false
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    await aplicarDispositivo(wc, r)
+    aplicarDispositivo(wc, r)
     return !wc.isDestroyed()
   } catch (e) {
     redeDasContas.log?.aviso('a live não preparou a rede do grupo', { conta: contaId, erro: String(e) })
