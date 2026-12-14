@@ -616,6 +616,7 @@
   "rede.placaSemRede": "A placa escolhida não conectou agora. As contas do grupo ficam sem internet até ela conectar.",
   "rede.proxyTitulo": "Proxy (opcional)",
   "rede.wifiPreso": "Só pelo {placa} conectado na rede “{rede}”. Em outra rede Wi-Fi, ou com ele desligado, o grupo fica sem internet.",
+  "rede.wifiDesconhecido": "O Windows não informou em que rede este Wi-Fi está. Sem saber a rede, o grupo não pode ficar preso a ela.",
   "rede.wifiDesconectado": "Conecte o Wi-Fi na rede do celular antes de escolher: o grupo fica preso à rede em que ele estiver agora.",
   "rede.dispositivoExplica": "Para os sites, cada grupo é um PC diferente: versão do Windows, processador, memória, desenho e áudio próprios, e o relógio no fuso do proxy. É sempre o mesmo para este grupo.",
   "pc.conectada": "conectada",

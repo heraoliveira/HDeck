@@ -51,6 +51,7 @@ import { Cofre } from './adaptadores/node/cofre.ts'
 import { ConfigArquivo } from './adaptadores/node/config-arquivo.ts'
 import { ClienteHttpFetch } from './adaptadores/node/http.ts'
 import { criarLog } from './adaptadores/node/log.ts'
+import { PARECE_WIFI } from './adaptadores/node/ponte-proxy.ts'
 import { RedesDosGrupos } from './adaptadores/node/redes.ts'
 import { VigiaWifi } from './adaptadores/node/wifi.ts'
 import { Atualizador } from './adaptadores/updater.ts'
@@ -834,9 +835,13 @@ async function iniciar(): Promise<void> {
         .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome)),
     'grupos.placaDefinir': async (e) => {
       // RN-193: placa Wi-Fi fica presa à rede em que está agora; desconectada, não dá para escolher.
-      await vigiaWifi.atualizar()
+      // Se a rede Wi-Fi mudou agora, os outros grupos presos a uma placa também ficam sabendo.
+      if (await vigiaWifi.atualizar()) redes.redeWifiMudou()
       const ssid = e.placa ? vigiaWifi.ssidDe(e.placa) : undefined
       if (e.placa && ssid === '') return { ok: false, erro: 'wifiDesconectado' }
+      // Placa Wi-Fi que o Windows não informou a rede: não dá para prender a ela (RN-193).
+      if (e.placa && ssid === undefined && PARECE_WIFI.test(e.placa))
+        return { ok: false, erro: 'wifiDesconhecido' }
       if (!m.definirPlacaGrupo(e.id, e.placa, ssid ?? null)) return { ok: false, erro: 'grupo' }
       const g = m.grupo(e.id)
       if (g) await redes.garantir(g).catch(() => {})

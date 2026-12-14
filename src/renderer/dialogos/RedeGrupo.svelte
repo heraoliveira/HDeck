@@ -45,8 +45,11 @@ async function trocarPlaca() {
     placa: placaEscolhida || null,
   })
   ocupado = false
-  if (r?.erro === 'wifiDesconectado') {
-    resultadoPlaca = { ok: false, texto: t('rede.wifiDesconectado') }
+  if (r?.erro === 'wifiDesconectado' || r?.erro === 'wifiDesconhecido') {
+    resultadoPlaca = {
+      ok: false,
+      texto: t(r.erro === 'wifiDesconectado' ? 'rede.wifiDesconectado' : 'rede.wifiDesconhecido'),
+    }
     placaEscolhida = g?.rede.placa ?? ''
   } else if (r?.saida) resultadoPlaca = { ok: true, texto: textoSaida(r.saida) }
   else if (placaEscolhida)

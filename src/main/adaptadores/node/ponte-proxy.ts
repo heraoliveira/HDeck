@@ -74,6 +74,18 @@ class ErroDoAlvo extends Error {}
 /** RN-193: a placa de rede do grupo não está conectada (conta como falha da rede do grupo). */
 class ErroDaPlaca extends Error {}
 
+/** Erro que diz que a rede (não o site) falhou: sem rota, rede fora, endereço indisponível, sem resposta. */
+function falhaDeRede(e: unknown): boolean {
+  const c = (e as { code?: string }).code ?? ''
+  return (
+    ['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'ETIMEDOUT', 'EINVAL'].includes(c) ||
+    /^sem resposta de /.test(String((e as Error).message ?? ''))
+  )
+}
+
+/** RN-193: nome que o Windows dá às placas Wi-Fi (para nunca tratar uma delas como cabo). */
+export const PARECE_WIFI = /wi-?fi|wireless|wlan|802\.11/i
+
 /** Lê bytes do socket até `fim` aparecer (ou até `limite`); o que sobrar volta para o socket. */
 function lerAte(s: Socket, fim: (b: Buffer) => number, limite = 16_384): Promise<Buffer> {
   return new Promise((ok, erro) => {
@@ -271,7 +283,9 @@ export class PonteProxy {
     if (!placa) return (h, p) => abrirTcp(h, p)
     return async (h, p) => {
       const agora = this.placas.ssid(placa)
-      if (agora !== undefined || wifi) {
+      // Placa com nome de Wi-Fi que o netsh não mostrou também conta como Wi-Fi: sem a rede escolhida
+      // conferida, nada sai (nunca sai por uma rede Wi-Fi qualquer).
+      if (agora !== undefined || wifi || PARECE_WIFI.test(placa)) {
         // Placa Wi-Fi: só na rede escolhida. Noutra (ex.: o roteador de casa) ou desconectada, nada sai.
         if (!wifi) throw new ErroDaPlaca(`a placa "${placa}" é Wi-Fi e o grupo não tem a rede dela escolhida`)
         if (agora !== wifi) throw new ErroDaPlaca(`o Wi-Fi "${placa}" não está na rede "${wifi}"`)
@@ -357,7 +371,11 @@ export class PonteProxy {
       return sock
     } catch (e) {
       this.aoFalhar(`${host}:${porta}`, String((e as Error).message ?? e))
-      const daRede = e instanceof ErroDaPlaca || (s.modo === 'proxy' && !(e instanceof ErroDoAlvo))
+      const daRede =
+        e instanceof ErroDaPlaca ||
+        (s.modo === 'proxy' && !(e instanceof ErroDoAlvo)) ||
+        // RN-193: sem proxy, pela placa escolhida: rede inalcançável ou sem resposta é falha da placa.
+        (s.modo === 'direta' && !!s.placa && falhaDeRede(e))
       if (s === this.saida && daRede) {
         this.falhasSeguidas++
         if (this.falhasSeguidas === 3) this.aoMudarSaude(false, String((e as Error).message ?? e))
