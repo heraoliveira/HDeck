@@ -19,7 +19,8 @@ export function resumoPing(linhas: readonly LinhaPing[], jogoId: string, agora: 
 
 /**
  * Ping (RN-130): para cada jogo com conta ligada, mede a cada N min o tempo de resposta do site.
- * Avisa acima do limite (1.000 ms) ou com 3 erros seguidos. Não usa as sessões das contas.
+ * Avisa acima do limite (1.000 ms) ou com 3 erros seguidos. Não usa as sessões das contas, mas sai pela
+ * rede do grupo de uma conta ligada do jogo (RN-191): o site nunca vê o IP do PC de um grupo com proxy.
  */
 export class AgendaPing {
   private timer: Cancelar | null = null
@@ -34,6 +35,8 @@ export class AgendaPing {
     private readonly jogosLigados: () => Jogo[],
     private readonly registrar: (l: LinhaPing) => void,
     private readonly avisar: (a: AvisoPing) => void,
+    /** RN-130/RN-191: por qual grupo o ping de um jogo sai (a rede das contas dele); null = direto. */
+    private readonly rotaDoJogo: (jogoId: string) => string | null = () => null,
   ) {}
 
   iniciar(): void {
@@ -54,7 +57,9 @@ export class AgendaPing {
   }
 
   async medir(jogo: Jogo): Promise<LinhaPing> {
-    const r = await this.http.medir(jogo.urlInicial).catch(() => ({ ms: null, status: 0 }))
+    const r = await this.http
+      .medir(jogo.urlInicial, this.rotaDoJogo(jogo.id))
+      .catch(() => ({ ms: null, status: 0 }))
     const ok = r.ms !== null && r.status > 0 && r.status < 500
     const linha: LinhaPing = {
       jogoId: jogo.id,

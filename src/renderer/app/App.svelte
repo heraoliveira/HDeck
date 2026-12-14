@@ -12,6 +12,7 @@ import LoginSalvo from '../dialogos/LoginSalvo.svelte'
 import PainelConta from '../dialogos/PainelConta.svelte'
 import PainelGrupo from '../dialogos/PainelGrupo.svelte'
 import Paleta from '../dialogos/Paleta.svelte'
+import RedeGrupo from '../dialogos/RedeGrupo.svelte'
 import Simples from '../dialogos/Simples.svelte'
 import { chamar, ouvir } from '../estado/api.ts'
 import { agendar } from '../estado/espacos.ts'
@@ -210,6 +211,8 @@ const visao = $derived(painel ? 'painel' : (grupo?.visao ?? 'grade'))
       <Lives contaId={dialogo.id} aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'cofre'}
       <LoginSalvo contaId={dialogo.id} aoFechar={fecharDialogo} />
+    {:else if dialogo.qual === 'redeGrupo'}
+      <RedeGrupo grupoId={dialogo.id} aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'paleta'}
       <Paleta aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'divisao' && grupo}

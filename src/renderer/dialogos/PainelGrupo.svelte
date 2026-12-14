@@ -1,6 +1,7 @@
 <script lang="ts">
 import { CORES_CONTA } from '@shared/dados/padroes-config.ts'
 import { t } from '@shared/i18n/index.ts'
+import { descreverProxy } from '@shared/util/proxy.ts'
 import Icone from '../componentes/Icone.svelte'
 import PainelFlutuante from '../componentes/PainelFlutuante.svelte'
 import { chamar, tentar } from '../estado/api.ts'
@@ -97,6 +98,9 @@ function trocarPara(f: () => void) {
         <Icone nome="link" /><span>{t('pg.endereco')}<small>{g.layout.urlPadrao || t('pg.enderecoVazio')}</small></span>
       </button>
     {/if}
+    <button class="pf-item" onclick={() => trocarPara(() => abrirDialogo({ qual: 'redeGrupo', id }))}>
+      <Icone nome="escudo" /><span>{t('pg.rede')}<small>{g.rede.proxy ? descreverProxy(g.rede.proxy) : t('pg.redeDireta')}</small></span>
+    </button>
     <div class="pf-sep"></div>
     <div class="pf-linha"><Icone nome="folha" />{t('pg.foraDaTela')}</div>
     <div class="pf-segmento" role="radiogroup" aria-label={t('pg.foraDaTela')}>

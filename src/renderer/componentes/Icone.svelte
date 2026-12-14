@@ -37,6 +37,7 @@ const caminhos: Record<string, string> = {
   subir: 'M6 15l6-6 6 6',
   descer: 'M6 9l6 6 6-6',
   janelaPropria: 'M14 4h6v6M20 4l-8 8M18 14v6H4V6h6',
+  escudo: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
 }
 let { nome, tamanho = 16, titulo = '' }: { nome: string; tamanho?: number; titulo?: string } = $props()
 </script>

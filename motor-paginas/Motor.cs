@@ -48,7 +48,20 @@ sealed class Motor
     }
 
     /// <summary>Navegador em que um perfil está aberto (pop-ups e logins abrem no mesmo da conta).</summary>
-    public CoreWebView2Environment EnvDoPerfil(string perfil) => ambientes.DoPerfil(perfil);
+    /// <remarks>RN-191: perfil sem navegador aberto não abre pop-up em lugar nenhum (nunca fora da rede do grupo).</remarks>
+    public CoreWebView2Environment EnvDoPerfil(string perfil) =>
+        ambientes.DoPerfil(perfil) ?? throw new InvalidOperationException("o perfil não está aberto no navegador do grupo");
+
+    /// <summary>RN-192: o dispositivo (identidade) do grupo de cada perfil aberto: pop-ups e logins usam o mesmo.</summary>
+    private readonly Dictionary<string, JsonObject?> dispositivos = new();
+
+    public JsonObject? DispositivoDe(string perfil) => dispositivos.TryGetValue(perfil, out var d) ? d : null;
+
+    private static (string chave, string argumentos) Rede(JsonObject m)
+    {
+        var a = m["ambiente"] as JsonObject;
+        return (a?["chave"]?.GetValue<string>() ?? "", a?["argumentos"]?.GetValue<string>() ?? "");
+    }
 
     public void Evento(string ev, string conta, JsonObject? dados = null)
     {
@@ -131,8 +144,8 @@ sealed class Motor
             case "iniciar":
             {
                 Teste = B(m, "teste");
-                var env = await ambientes.Iniciar(S(m, "pasta"), S(m, "argumentos"));
-                return new JsonObject { ["versao"] = env.BrowserVersionString };
+                var versao = ambientes.Iniciar(S(m, "pasta"), S(m, "argumentos"));
+                return new JsonObject { ["versao"] = versao };
             }
             case "criar":
             {
@@ -146,11 +159,13 @@ sealed class Motor
                 };
                 var querGpu = B(m, "aceleracao");
                 var comGpu = false;
-                // RN-020: escolhe o navegador (com ou sem GPU) e monta. Os pedidos seguintes da página
-                // (exibir, vigiar…) esperam por "Pronta", que cobre as duas etapas.
+                var (chave, argsRede) = Rede(m);
+                dispositivos[Pagina.PerfilDa(id)] = m["dispositivo"]?.DeepClone() as JsonObject;
+                // RN-191/RN-192: o navegador do grupo da conta (a rede e o dispositivo dele); RN-020: com ou sem
+                // GPU. Os pedidos seguintes da página (exibir, vigiar…) esperam por "Pronta", que cobre as etapas.
                 async Task Abrir()
                 {
-                    (p.Env, comGpu) = await ambientes.ParaConta(Pagina.PerfilDa(id), querGpu);
+                    (p.Env, comGpu) = await ambientes.ParaPerfil(Pagina.PerfilDa(id), querGpu, chave, argsRede);
                     await p.Montar();
                 }
                 paginas[id] = p;
@@ -201,7 +216,10 @@ sealed class Motor
                 var chave = S(m, "chave");
                 var dominios = m["dominios"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
                 var perfilLogin = S(m, "perfil");
-                await ambientes.OndeEsta(perfilLogin);
+                var (chaveLogin, argsLogin) = Rede(m);
+                dispositivos[perfilLogin] = m["dispositivo"]?.DeepClone() as JsonObject;
+                // RN-191: o login das lives abre no navegador do grupo da conta (mesma rede e mesmo dispositivo).
+                await ambientes.ParaPerfil(perfilLogin, false, chaveLogin, argsLogin);
                 var jan = new JanelaPopup(this, perfilLogin, null, 520, 760)
                 {
                     AoCarregar = async w =>
@@ -258,7 +276,11 @@ sealed class Motor
         {
             case "carregar": pg.Carregar(S(m, "url")); return null;
             case "recarregar": await pg.Recarregar(B(m, "semCache")); return null;
-            case "renovar": await pg.Renovar(); return null;
+            case "renovar":
+                // RN-192: o processo novo pega o dispositivo atual do grupo (ex.: fuso de um proxy novo).
+                if (m["dispositivo"] is JsonObject disp) dispositivos[Pagina.PerfilDa(pg.Id)] = disp.DeepClone().AsObject();
+                await pg.Renovar();
+                return null;
             case "fechar":
                 paginas.Remove(pg.Id);
                 pg.Fechar();
@@ -315,7 +337,22 @@ sealed class Motor
     {
         if (paginas.Remove(conta, out var aberta)) aberta.Fechar();
         var perfilConta = Pagina.PerfilDa(conta);
-        var env = await ambientes.OndeEsta(perfilConta);
+        var (pasta, env) = ambientes.Localizar(perfilConta);
+        if (pasta == null) return;
+        if (env == null)
+        {
+            // Navegador da pasta fechado: ninguém segura os arquivos; apaga a pasta do perfil direto
+            // (sem abrir navegador nenhum, que sairia sem a rede do grupo).
+            try
+            {
+                Directory.Delete(Ambientes.CaminhoDoPerfil(pasta, perfilConta), true);
+            }
+            catch (Exception e)
+            {
+                Log("aviso", $"o perfil {perfilConta} não saiu: {e.Message}");
+            }
+            return;
+        }
         var op = env.CreateCoreWebView2ControllerOptions();
         op.ProfileName = perfilConta;
         var c = await env.CreateCoreWebView2ControllerAsync(JanelaOculta, op);

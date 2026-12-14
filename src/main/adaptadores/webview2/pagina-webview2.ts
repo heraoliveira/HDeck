@@ -64,6 +64,17 @@ export type DependenciasWebView2 = {
   aoLinkDeLive: (contaId: string, url: string) => boolean
   /** Clique ou tecla dentro de uma conta: o teclado está no jogo (RN-177). */
   aoUsar?: () => void
+  /**
+   * RN-191/RN-192: o navegador do grupo da conta (pasta e argumentos de rede) e o dispositivo dele.
+   * null = a rede do grupo não está pronta: a conta não abre (nunca abre fora da rede do grupo).
+   */
+  redeDaConta: (contaId: string) => RedeDaConta | null
+}
+
+/** O que o motor precisa para abrir uma conta no navegador do grupo dela (RN-191/RN-192). */
+export type RedeDaConta = {
+  ambiente: { chave: string; argumentos: string }
+  dispositivo: { versaoPlataforma: string; nucleos: number; fuso: string; script: string }
 }
 
 /** Identificador nativo (HWND) da janela, em texto, para o motor pendurar a página nela. */
@@ -94,6 +105,8 @@ class PaginaWebView2 implements PaginaConta {
   private zoom = 1
   private estrangular = false
   private vigiando = false
+  /** Vezes seguidas que a conta esperou a ponte de rede do grupo (RN-191). */
+  private esperasDaRede = 0
   private readonly batimento: ReturnType<typeof setInterval>
 
   constructor(
@@ -111,8 +124,26 @@ class PaginaWebView2 implements PaginaConta {
   montar(): void {
     const janela = hwndDe(this.d.principal())
     if (!janela) return
+    const rede = this.d.redeDaConta(this.conta.id)
+    if (!rede) {
+      // RN-191: sem a rede do grupo a conta não abre. A ponte de um grupo recém-criado abre em milissegundos:
+      // espera calada por até 5 s; depois avisa como falha de rede e segue tentando a cada 5 s.
+      this.esperasDaRede++
+      const avisar = this.esperasDaRede === 20 || (this.esperasDaRede > 20 && this.esperasDaRede % 20 === 0)
+      if (avisar) {
+        this.d.log.aviso('a rede do grupo não está pronta; a conta espera', { conta: this.conta.id })
+        this.carregando = false
+        this.ev.falhouCarregar(-130, 'a rede do grupo não está pronta')
+      }
+      setTimeout(() => {
+        if (!this.fechada) this.montar()
+      }, 250)
+      return
+    }
+    this.esperasDaRede = 0
     this.carregando = true
     this.d.motor.enviar('criar', {
+      ...rede,
       conta: this.conta.id,
       url: this.url,
       janela,
@@ -255,7 +286,12 @@ class PaginaWebView2 implements PaginaConta {
     this.semResposta = false
     this.pidAtual = null
     this.carregando = true
-    this.d.motor.enviar('renovar', { conta: this.conta.id })
+    // RN-192: o processo novo leva o dispositivo atual do grupo (ex.: o fuso de um proxy novo).
+    const rede = this.d.redeDaConta(this.conta.id)
+    this.d.motor.enviar('renovar', {
+      conta: this.conta.id,
+      ...(rede ? { dispositivo: rede.dispositivo } : {}),
+    })
   }
 
   fechar(): void {

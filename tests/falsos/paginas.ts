@@ -273,8 +273,11 @@ export class FabricaLivesFalsa implements FabricaLives {
   /** RN-096: o que a consulta pública do canal responde (null = não deu para saber). */
   estadoCanal: EstadoCanal = null
   consultasCanal: string[] = []
-  async estadoDoCanal(p: PlataformaLive, canal: string): Promise<EstadoCanal> {
+  /** RN-191: de que conta (rede do grupo) cada consulta saiu. */
+  consultasDaConta: string[] = []
+  async estadoDoCanal(p: PlataformaLive, canal: string, contaId = ''): Promise<EstadoCanal> {
     this.consultasCanal.push(`${p}:${canal}`)
+    this.consultasDaConta.push(contaId)
     return this.estadoCanal
   }
   abertas(): PaginaLiveFalsa[] {
@@ -294,7 +297,10 @@ export class HttpFalso implements ClienteHttp {
     this.pedidos.push(p)
     return this.respostas.shift() ?? this.padrao
   }
-  async medir(_url: string): Promise<{ ms: number | null; status: number }> {
+  /** RN-191: por qual grupo cada ping saiu (null = direto). */
+  rotas: (string | null)[] = []
+  async medir(_url: string, rota: string | null = null): Promise<{ ms: number | null; status: number }> {
+    this.rotas.push(rota)
     return this.medicoes.shift() ?? { ms: 100, status: 200 }
   }
 }

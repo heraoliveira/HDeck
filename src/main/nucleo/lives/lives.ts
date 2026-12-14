@@ -146,6 +146,11 @@ export class ControleLives {
     return [...this.vivas.values()].filter((v) => v.timer !== null).length
   }
 
+  /** Lives com a página aberta agora (todas as contas). */
+  abertas(): number {
+    return [...this.vivas.values()].filter((v) => v.pagina !== null).length
+  }
+
   abertasDaConta(contaId: string): number {
     return [...this.vivas.values()].filter((v) => v.live.contaId === contaId && v.pagina !== null).length
   }
@@ -338,7 +343,7 @@ export class ControleLives {
     v.consultandoCanal = true
     let e: EstadoCanal = null
     try {
-      e = await this.fabrica.estadoDoCanal(v.live.plataforma, v.live.canal)
+      e = await this.fabrica.estadoDoCanal(v.live.plataforma, v.live.canal, v.live.contaId)
     } catch {
       e = null
     } finally {

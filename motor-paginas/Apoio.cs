@@ -63,8 +63,13 @@ static class Politicas
 /// </summary>
 static class Identidade
 {
-    /// <summary>Aplica uma vez, antes da primeira navegação: nada é trocado no meio de um login.</summary>
-    public static async Task Aplicar(CoreWebView2 w)
+    /// <summary>
+    /// Aplica uma vez, antes da primeira navegação: nada é trocado no meio de um login.
+    /// RN-192: com o dispositivo do grupo, as client hints levam o Windows dele, o processador mostra os
+    /// núcleos dele, o relógio fica no fuso da saída do proxy, e o script do dispositivo (memória e ruído
+    /// do desenho e do áudio) roda no começo de cada documento, também nos iframes.
+    /// </summary>
+    public static async Task Aplicar(CoreWebView2 w, JsonObject? dispositivo = null)
     {
         var versao = w.Environment.BrowserVersionString.Split(' ')[0];
         var maior = versao.Split('.')[0];
@@ -74,6 +79,7 @@ static class Identidade
             new JsonObject { ["brand"] = "Chromium", ["version"] = v },
             new JsonObject { ["brand"] = "Not.A/Brand", ["version"] = maior == v ? "24" : "24.0.0.0" },
         };
+        var plataforma = dispositivo?["versaoPlataforma"]?.GetValue<string>() is { Length: > 0 } pv ? pv : "19.0.0";
         var pedido = new JsonObject
         {
             ["userAgent"] = $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{maior}.0.0.0 Safari/537.36 Edg/{maior}.0.0.0",
@@ -83,7 +89,7 @@ static class Identidade
                 ["fullVersionList"] = Marcas(versao),
                 ["fullVersion"] = versao,
                 ["platform"] = "Windows",
-                ["platformVersion"] = "19.0.0",
+                ["platformVersion"] = plataforma,
                 ["architecture"] = "x86",
                 ["model"] = "",
                 ["mobile"] = false,
@@ -92,6 +98,26 @@ static class Identidade
             },
         };
         await w.CallDevToolsProtocolMethodAsync("Network.setUserAgentOverride", pedido.ToJsonString());
+        if (dispositivo == null) return;
+        if (dispositivo["nucleos"]?.GetValue<int>() is int nucleos and > 0)
+            await Tentar(w, "Emulation.setHardwareConcurrencyOverride", new JsonObject { ["hardwareConcurrency"] = nucleos });
+        if (dispositivo["fuso"]?.GetValue<string>() is { Length: > 0 } fuso)
+            await Tentar(w, "Emulation.setTimezoneOverride", new JsonObject { ["timezoneId"] = fuso });
+        if (dispositivo["script"]?.GetValue<string>() is { Length: > 0 } script)
+            await w.AddScriptToExecuteOnDocumentCreatedAsync(script);
+    }
+
+    /// <summary>Comando do CDP que pode não existir nesta versão (ou fuso inválido): só registra.</summary>
+    private static async Task Tentar(CoreWebView2 w, string metodo, JsonObject p)
+    {
+        try
+        {
+            await w.CallDevToolsProtocolMethodAsync(metodo, p.ToJsonString());
+        }
+        catch
+        {
+            // segue sem: o resto do dispositivo continua valendo
+        }
     }
 
     /// <summary>
@@ -201,7 +227,7 @@ sealed class JanelaPopup : Form
         w.Settings.AreHostObjectsAllowed = false;
         w.Settings.IsWebMessageEnabled = false;
         await w.AddScriptToExecuteOnDocumentCreatedAsync(Identidade.ScriptEsconder);
-        await Identidade.Aplicar(w);
+        await Identidade.Aplicar(w, motor.DispositivoDe(perfil));
         w.NavigationStarting += (_, e) =>
         {
             if (!Politicas.NavegacaoPermitida(e.Uri)) e.Cancel = true;

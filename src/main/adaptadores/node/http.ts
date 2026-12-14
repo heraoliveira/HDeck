@@ -1,6 +1,7 @@
 import type { ClienteHttp, PedidoHttp, RespostaHttp } from '../../nucleo/portas.ts'
 
-type Buscar = (url: string, init?: RequestInit) => Promise<Response>
+/** `rota`: grupo cuja rede leva o pedido (RN-191); sem rota, direto. */
+type Buscar = (url: string, init?: RequestInit, rota?: string | null) => Promise<Response>
 
 /**
  * Cliente HTTP dos avisos (Discord/Telegram) e do Ping (Seção 9). Em produção recebe o
@@ -27,14 +28,14 @@ export class ClienteHttpFetch implements ClienteHttp {
     }
   }
 
-  async medir(url: string): Promise<{ ms: number | null; status: number }> {
+  async medir(url: string, rota: string | null = null): Promise<{ ms: number | null; status: number }> {
     const t0 = this.agora()
     try {
-      const r = await this.buscar(url, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(this.limiteMs),
-        cache: 'no-store',
-      })
+      const r = await this.buscar(
+        url,
+        { method: 'HEAD', signal: AbortSignal.timeout(this.limiteMs), cache: 'no-store' },
+        rota,
+      )
       return { ms: Math.round(this.agora() - t0), status: r.status }
     } catch {
       return { ms: null, status: 0 }

@@ -3,15 +3,16 @@
  * Nenhuma regra de negócio aqui: só monta as peças e liga o IPC.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type Config, configPadrao } from '@shared/config/esquema.ts'
 import { type Comando, comandoDaTecla, mapaDeAtalhos } from '@shared/dados/atalhos.ts'
 import { catalogoDeJogos } from '@shared/dados/catalogo.ts'
 import { t } from '@shared/i18n/index.ts'
-import { type Evento, eventoIpc } from '@shared/ipc/contrato.ts'
+import { type Evento, eventoIpc, type ProxyEntrada } from '@shared/ipc/contrato.ts'
 import type { Conta, Grupo, PlataformaLive } from '@shared/tipos/dominio.ts'
+import { lerTextoProxy } from '@shared/util/proxy.ts'
 import { urlSemParametros } from '@shared/util/texto.ts'
 import {
   app,
@@ -35,6 +36,7 @@ import {
   PerguntadorDeTeste,
   PerguntadorNativo,
 } from './adaptadores/electron/perguntador.ts'
+import { redeDasContas, sessaoDaRede } from './adaptadores/electron/rede-lives.ts'
 import { scriptEnsinar } from './adaptadores/electron/scripts-pagina.ts'
 import {
   CanaisLocaisElectron,
@@ -48,6 +50,7 @@ import { Cofre } from './adaptadores/node/cofre.ts'
 import { ConfigArquivo } from './adaptadores/node/config-arquivo.ts'
 import { ClienteHttpFetch } from './adaptadores/node/http.ts'
 import { criarLog } from './adaptadores/node/log.ts'
+import { RedesDosGrupos } from './adaptadores/node/redes.ts'
 import { Atualizador } from './adaptadores/updater.ts'
 import { ClienteMotor } from './adaptadores/webview2/cliente-motor.ts'
 import { apagarParticoesAntigas, FabricaPaginasWebView2 } from './adaptadores/webview2/pagina-webview2.ts'
@@ -62,6 +65,13 @@ import {
 import { Motor } from './nucleo/motor.ts'
 import { podeReabrir } from './nucleo/painel/painel.ts'
 import type { Relogio } from './nucleo/portas.ts'
+import {
+  descreverDispositivo,
+  type PerfilDispositivo,
+  perfilDispositivo,
+  scriptDispositivo,
+} from './nucleo/rede/dispositivo.ts'
+import { argumentosDaRede, chaveDoAmbiente, proxySemSenha } from './nucleo/rede/proxy.ts'
 import { userAgentLimpo } from './nucleo/seguranca/politicas.ts'
 
 const modoTeste = process.env.HDECK_TESTE === '1'
@@ -106,11 +116,15 @@ const ARGUMENTOS_WEBVIEW2 = [
   '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,BackForwardCache,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints,Translate,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingUI',
 ].join(' ')
 
-/** Perfis das contas: navegador sem aceleração (padrão) e com aceleração por hardware (RN-020; ver Ambientes.cs). */
-const PASTAS_SESSOES = [
-  join(pastaDados, 'WebView2', 'EBWebView'),
-  join(pastaDados, 'WebView2-Aceleracao', 'EBWebView'),
-]
+/**
+ * Perfis das contas: um navegador por grupo, com e sem aceleração por hardware (RN-020/RN-192), e as pastas
+ * antigas de antes dos grupos terem navegador próprio (ver Ambientes.cs).
+ */
+const pastasSessoes = (): string[] =>
+  readdirSync(pastaDados, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && /^WebView2(-|$)/.test(d.name))
+    .map((d) => join(pastaDados, d.name, 'EBWebView'))
+    .filter((p) => existsSync(p))
 
 // ---------- Flags do Chromium (Seção 5.2, ADR 0002) ----------
 // Sem isto, páginas escondidas são estranguladas: timers a 1/s e depois 1/min, e janelas cobertas param.
@@ -269,6 +283,49 @@ async function iniciar(): Promise<void> {
       emitir('mensagem', { tipo: 'aviso', texto: t('dialogo.downloadBloqueado', { nome }) }),
   })
 
+  // ---------- Rede e dispositivo de cada grupo (RN-190 a RN-192, ADR 0017) ----------
+  const redes = new RedesDosGrupos({
+    log,
+    senha: (grupoId) => cofre.segredo(`proxy:${grupoId}`),
+    aoMudarSaude: (grupoId, funcionando, erro) => motor?.avisoProxy(grupoId, funcionando, erro),
+  })
+  const scripts = new Map<string, { perfil: PerfilDispositivo; script: string }>()
+  /** A ponte, o dispositivo e o fuso do grupo de uma conta; null = a rede do grupo não está pronta. */
+  function infoDaRede(contaId: string) {
+    const c = motor?.conta(contaId)
+    const g = c ? motor?.grupo(c.grupoId) : undefined
+    if (!g?.dispositivo) return null
+    const porta = redes.porta(g.id)
+    if (!porta) return null
+    let d = scripts.get(g.dispositivo)
+    if (!d) {
+      const perfil = perfilDispositivo(g.dispositivo)
+      d = { perfil, script: scriptDispositivo(perfil) }
+      scripts.set(g.dispositivo, d)
+    }
+    // O relógio acompanha o lugar de saída do proxy; sem proxy, o do PC.
+    const fuso = g.rede.proxy ? (g.rede.saida?.fuso ?? '') : ''
+    return { grupoId: g.id, porta, fuso, ...d }
+  }
+  function redeNoMotor(contaId: string) {
+    const r = infoDaRede(contaId)
+    if (!r) return null
+    return {
+      ambiente: { chave: chaveDoAmbiente(r.grupoId), argumentos: argumentosDaRede(r.porta).join(' ') },
+      dispositivo: {
+        versaoPlataforma: r.perfil.versaoPlataforma,
+        nucleos: r.perfil.nucleos,
+        fuso: r.fuso,
+        script: r.script,
+      },
+    }
+  }
+  redeDasContas.log = log
+  redeDasContas.daConta = (contaId) => {
+    const r = infoDaRede(contaId)
+    return r ? { porta: r.porta, perfil: r.perfil, fuso: r.fuso, script: r.script } : null
+  }
+
   // ---------- Motor das páginas (ADR 0014): as contas rodam em WebView2 (Edge), num processo .NET ----------
   const cliente: ClienteMotor = new ClienteMotor({
     exe: caminhoDoMotor(),
@@ -311,6 +368,7 @@ async function iniciar(): Promise<void> {
     aoUsar: () => {
       tecladoNoJogo = true
     },
+    redeDaConta: (contaId) => redeNoMotor(contaId),
     aoLinkDeLive: (contaId, url) => {
       // RN-103: o link aberto pelo sorteio automático corre escondido, sem abrir a janela de lives.
       if (motor?.linkDoSorteio(contaId, url)) return true
@@ -362,7 +420,14 @@ async function iniciar(): Promise<void> {
   }
   function abrirLoginNoMotor(contaId: string, plataforma: PlataformaLive, url: string): boolean {
     if (!cliente.pid) return false
+    // RN-191: o login das lives abre no navegador do grupo da conta; sem a rede do grupo, não abre.
+    const rede = redeNoMotor(contaId)
+    if (!rede) {
+      log.aviso('login das lives sem a rede do grupo; não abre', { conta: contaId })
+      return true
+    }
     cliente.enviar('abrirLogin', {
+      ...rede,
       chave: contaId,
       perfil: `live-${contaId}`.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64),
       url,
@@ -412,7 +477,12 @@ async function iniciar(): Promise<void> {
     })
   })
   const sistema = new SistemaElectron()
-  const http = new ClienteHttpFetch((url, init) => net.fetch(url, init))
+  // RN-130/RN-191: o ping de um jogo sai pela rede do grupo das contas dele (nunca direto se o grupo tem proxy).
+  const http = new ClienteHttpFetch((url, init, rota) =>
+    rota
+      ? sessaoDaRede({ porta: redes.porta(rota) ?? 0 }).then((s) => s.fetch(url, init))
+      : net.fetch(url, init),
+  )
   const locais = new CanaisLocaisElectron({
     janela: () => janelas.principal,
     aoClicar: (aviso) => {
@@ -479,6 +549,7 @@ async function iniciar(): Promise<void> {
       soltar: (id, nome) => janelas.soltar(id, nome),
       devolver: (id) => janelas.devolver(id),
     },
+    redes: { aplicar: (g) => redes.aplicar(g), remover: (id) => redes.remover(id) },
     ...(modoTeste && process.env.HDECK_TESTE_TELEGRAM_URL
       ? {
           endpoints: {
@@ -540,6 +611,7 @@ async function iniciar(): Promise<void> {
     saindo = true
     m.encerrar()
     await cliente.encerrar()
+    await redes.pararTodas()
     bandeja.destruir()
     armazem.fechar()
     app.quit()
@@ -688,7 +760,12 @@ async function iniciar(): Promise<void> {
       return r.ok ? { ok: true } : { ok: false }
     },
     'config.redefinir': () => m.redefinirConfig(),
-    'grupos.criar': (e) => m.criarGrupo(e.nome, e.cor),
+    'grupos.criar': async (e) => {
+      const g = m.criarGrupo(e.nome, e.cor)
+      // RN-191: a ponte do grupo já está aberta quando a primeira conta dele for adicionada.
+      await redes.garantir(g).catch(() => {})
+      return g
+    },
     'grupos.editar': (e) => m.editarGrupo(e.id, { nome: e.nome, cor: e.cor }),
     'grupos.apagar': (e) => m.apagarGrupo(e.id),
     'grupos.ligar': (e) => {
@@ -707,6 +784,39 @@ async function iniciar(): Promise<void> {
     'grupos.layout': (e) => m.definirLayout(e.id, e.visao, e.layout as Partial<Grupo['layout']> | undefined),
     'grupos.reordenar': (e) => m.reordenarGrupos(e.ids),
     'grupos.politica': (e) => m.definirPolitica(e.grupoId, e.jogoId, e.politica),
+    'grupos.proxyTestar': async (e) => {
+      const p = proxyDaEntrada(e.id, e.proxy)
+      if (!p.ok) return { ok: false, erro: p.erro }
+      try {
+        return { ok: true, saida: await redes.testar(e.id, p.valor) }
+      } catch (err) {
+        return { ok: false, erro: 'teste', detalhe: String((err as Error).message ?? err) }
+      }
+    },
+    'grupos.proxySalvar': async (e) => {
+      const p = proxyDaEntrada(e.id, e.proxy)
+      if (!p.ok) return { ok: false, erro: p.erro }
+      // Testa antes: o fuso da saída vai para o dispositivo do grupo (RN-192). Salva mesmo se o teste falhar
+      // (o proxy pode estar fora do ar agora); as contas ficam sem rede até ele responder (RN-191).
+      let saida = null
+      let detalhe = ''
+      try {
+        saida = { ...(await redes.testar(e.id, p.valor)), em: Date.now() }
+      } catch (err) {
+        detalhe = String((err as Error).message ?? err)
+      }
+      cofre.definirSegredo(`proxy:${e.id}`, p.valor.senha)
+      if (!m.definirRedeGrupo(e.id, proxySemSenha(p.valor), saida)) return { ok: false, erro: 'grupo' }
+      return { ok: true, saida, detalhe }
+    },
+    'grupos.proxyRemover': (e) => {
+      cofre.definirSegredo(`proxy:${e.id}`, '')
+      return m.definirRedeGrupo(e.id, null, null)
+    },
+    'grupos.dispositivo': (e) => {
+      const g = m.grupo(e.id)
+      return g?.dispositivo ? descreverDispositivo(perfilDispositivo(g.dispositivo)) : null
+    },
     'grupos.janela': (e) => {
       const g = m.listarGrupos().find((x) => x.id === e.id)
       if (g) janelas.abrirGrupo(g.id, g.nome)
@@ -915,7 +1025,7 @@ async function iniciar(): Promise<void> {
             {
               incluirCofre: e.incluirCofre,
               senhaBackup: e.senhaBackup,
-              pastasSessoes: e.incluirSessoes ? PASTAS_SESSOES : undefined,
+              pastasSessoes: e.incluirSessoes ? pastasSessoes() : undefined,
             },
           )
         const r = e.incluirSessoes ? await desligarTudoDurante(gerar) : gerar() // RN-161
@@ -975,6 +1085,13 @@ async function iniciar(): Promise<void> {
       w?.setFullScreen(!w.isFullScreen())
     },
   }
+  /** RN-190: o proxy digitado, validado como os colados; senha null = a guardada do grupo. */
+  function proxyDaEntrada(grupoId: string, e: ProxyEntrada) {
+    const senha = e.senha ?? cofre.segredo(`proxy:${grupoId}`) ?? ''
+    const cred = e.usuario || senha ? `${encodeURIComponent(e.usuario)}:${encodeURIComponent(senha)}@` : ''
+    return lerTextoProxy(`${e.tipo}://${cred}${e.host.trim()}:${e.porta}`)
+  }
+
   async function escolherPasta(): Promise<string | null> {
     const w = janelas.principal
     if (!w) return null
@@ -1002,6 +1119,18 @@ async function iniciar(): Promise<void> {
   bandeja.criar()
   ouvirEnergia(() => m.aoAcordar())
   principal.on('move', () => fabrica.janelaMoveu())
+  // RN-191: a ponte de cada grupo abre antes de qualquer conta: nenhuma conta abre sem a rede do grupo.
+  await Promise.all(
+    armazem
+      .listarGrupos()
+      .map((g) =>
+        redes
+          .garantir(g)
+          .catch((e: unknown) =>
+            log.erro('a ponte de rede do grupo não abriu', { grupo: g.id, erro: String(e) }),
+          ),
+      ),
+  )
   try {
     await cliente.iniciar()
   } catch (e) {

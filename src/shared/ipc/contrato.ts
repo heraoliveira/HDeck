@@ -17,6 +17,7 @@ import {
   plataformaLiveSchema,
   politicaForaTelaSchema,
   type TextoVigiado,
+  tipoProxySchema,
   visaoSchema,
 } from '../tipos/dominio.ts'
 
@@ -129,6 +130,18 @@ export const acoesLote = [
 export type AcaoLote = (typeof acoesLote)[number]
 
 const vazio = z.object({}).strict()
+
+/** RN-190: proxy digitado na tela do grupo. */
+const proxyEntradaSchema = z
+  .object({
+    tipo: tipoProxySchema,
+    host: z.string().min(1).max(253),
+    porta: z.number().int().min(1).max(65535),
+    usuario: z.string().max(255),
+    senha: z.string().max(255).nullable(),
+  })
+  .strict()
+export type ProxyEntrada = z.infer<typeof proxyEntradaSchema>
 const comId = z.object({ id: idSchema }).strict()
 
 export const canais = {
@@ -154,6 +167,14 @@ export const canais = {
     .object({ grupoId: idSchema, jogoId: idSchema, politica: politicaForaTelaSchema })
     .strict(),
   'grupos.janela': comId,
+  /** RN-190: testa um proxy (antes de salvar). Senha null = a que já está guardada para o grupo. */
+  'grupos.proxyTestar': z.object({ id: idSchema, proxy: proxyEntradaSchema }).strict(),
+  /** RN-190: salva o proxy do grupo (testa antes, para saber o fuso da saída). */
+  'grupos.proxySalvar': z.object({ id: idSchema, proxy: proxyEntradaSchema }).strict(),
+  /** RN-190: tira o proxy (o grupo volta a sair pela internet do PC). */
+  'grupos.proxyRemover': comId,
+  /** RN-192: o "computador" que o grupo mostra aos sites (texto curto). */
+  'grupos.dispositivo': comId,
 
   'contas.adicionar': z
     .object({

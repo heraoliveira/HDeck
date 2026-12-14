@@ -1,0 +1,251 @@
+<script lang="ts">
+import { type ChaveTexto, t } from '@shared/i18n/index.ts'
+import type { SaidaRede, TipoProxy } from '@shared/tipos/dominio.ts'
+import { lerTextoProxy } from '@shared/util/proxy.ts'
+import Modal from '../componentes/Modal.svelte'
+import { tentar } from '../estado/api.ts'
+import { loja, mensagem } from '../estado/loja.svelte.ts'
+
+/**
+ * RN-190 a RN-192: rede do grupo (proxy) e o "computador" que o grupo mostra aos sites.
+ * A senha guardada nunca volta para a tela: em branco = mantém a guardada.
+ */
+let { grupoId, aoFechar }: { grupoId: string; aoFechar: () => void } = $props()
+const g = $derived(loja.snap?.grupos.find((x) => x.id === grupoId))
+const atual = $derived(g?.rede.proxy ?? null)
+
+let tipo: TipoProxy = $state('socks5')
+let host = $state('')
+let porta = $state('')
+let usuario = $state('')
+let senha = $state('')
+let colar = $state('')
+let ocupado = $state(false)
+let resultado: { ok: boolean; texto: string } | null = $state(null)
+let dispositivo: string | null = $state(null)
+
+$effect(() => {
+  // Preenche com o proxy guardado ao abrir (uma vez).
+  const p = atual
+  if (p && !host) {
+    tipo = p.tipo
+    host = p.host
+    porta = String(p.porta)
+    usuario = p.usuario
+  }
+})
+$effect(() => {
+  void tentar<'grupos.dispositivo', string | null>('grupos.dispositivo', { id: grupoId }).then((d) => {
+    dispositivo = d
+  })
+})
+
+const ERROS: Record<string, ChaveTexto> = {
+  vazio: 'rede.erroVazio',
+  formato: 'rede.erroFormato',
+  porta: 'rede.erroPorta',
+  host: 'rede.erroHost',
+  tipo: 'rede.erroTipo',
+  teste: 'rede.erroTeste',
+  grupo: 'rede.erroFormato',
+}
+
+/** Colar "host:porta:usuário:senha", "socks5://u:s@host:porta" etc. preenche os campos. */
+function aoColar() {
+  const r = lerTextoProxy(colar, tipo)
+  if (!r.ok) {
+    resultado = { ok: false, texto: t(ERROS[r.erro] ?? 'rede.erroFormato') }
+    return
+  }
+  tipo = r.valor.tipo
+  host = r.valor.host
+  porta = String(r.valor.porta)
+  usuario = r.valor.usuario
+  senha = r.valor.senha
+  colar = ''
+  resultado = null
+}
+
+function entrada() {
+  return {
+    tipo,
+    host: host.trim(),
+    porta: Number(porta),
+    usuario: usuario.trim(),
+    // Em branco com senha guardada = mantém a guardada.
+    senha: senha || !atual?.temSenha ? senha : null,
+  }
+}
+
+const valido = $derived(
+  host.trim().length > 0 && Number.isInteger(Number(porta)) && Number(porta) >= 1 && Number(porta) <= 65535,
+)
+
+function textoSaida(s: Omit<SaidaRede, 'em'> | null): string {
+  if (!s) return ''
+  const lugar = [s.cidade, s.pais].filter(Boolean).join(' · ')
+  return t('rede.saida', { ip: s.ip, lugar: lugar || '?', fuso: s.fuso || '?' })
+}
+
+type RespTeste = { ok: boolean; erro?: string; detalhe?: string; saida?: Omit<SaidaRede, 'em'> }
+
+async function testar() {
+  ocupado = true
+  resultado = null
+  const r = await tentar<'grupos.proxyTestar', RespTeste>('grupos.proxyTestar', {
+    id: grupoId,
+    proxy: entrada(),
+  })
+  ocupado = false
+  if (r?.ok && r.saida) resultado = { ok: true, texto: textoSaida(r.saida) }
+  else
+    resultado = {
+      ok: false,
+      texto: `${t(ERROS[r?.erro ?? 'teste'] ?? 'rede.erroTeste')}${r?.detalhe ? ` (${r.detalhe})` : ''}`,
+    }
+}
+
+async function salvar() {
+  ocupado = true
+  resultado = null
+  const r = await tentar<'grupos.proxySalvar', RespTeste & { saida?: SaidaRede | null }>(
+    'grupos.proxySalvar',
+    {
+      id: grupoId,
+      proxy: entrada(),
+    },
+  )
+  ocupado = false
+  if (!r?.ok) {
+    resultado = { ok: false, texto: t(ERROS[r?.erro ?? 'formato'] ?? 'rede.erroFormato') }
+    return
+  }
+  senha = ''
+  if (r.saida) {
+    mensagem('ok', t('rede.salvo'))
+    resultado = { ok: true, texto: textoSaida(r.saida) }
+  } else {
+    mensagem('aviso', t('rede.salvoSemTeste'))
+    resultado = { ok: false, texto: `${t('rede.salvoSemTeste')}${r.detalhe ? ` (${r.detalhe})` : ''}` }
+  }
+}
+
+async function remover() {
+  ocupado = true
+  await tentar('grupos.proxyRemover', { id: grupoId })
+  ocupado = false
+  host = ''
+  porta = ''
+  usuario = ''
+  senha = ''
+  resultado = null
+  mensagem('ok', t('rede.removido'))
+}
+</script>
+
+{#if g}
+  <Modal titulo={t('rede.titulo', { grupo: g.nome })} {aoFechar} largura={520}>
+    <div class="form">
+      <p class="pequeno muted">{t('rede.explica')}</p>
+      <div class="estado" class:com-proxy={!!atual}>
+        {#if atual}
+          <strong>{t('rede.usando', { tipo: atual.tipo === 'socks5' ? 'SOCKS5' : 'HTTP', host: atual.host, porta: atual.porta })}</strong>
+          {#if g.rede.saida}<span class="pequeno">{textoSaida(g.rede.saida)}</span>{/if}
+        {:else}
+          <strong>{t('rede.direta')}</strong>
+        {/if}
+      </div>
+
+      <label>
+        {t('rede.colar')}
+        <div class="linha">
+          <input class="campo cresce" bind:value={colar} placeholder="host:porta:usuário:senha" autocomplete="off" spellcheck="false" onkeydown={(e) => e.key === 'Enter' && aoColar()} />
+          <button class="botao" type="button" disabled={!colar.trim()} onclick={aoColar}>{t('rede.preencher')}</button>
+        </div>
+      </label>
+
+      <div class="grade">
+        <label>
+          {t('rede.tipo')}
+          <select class="campo" bind:value={tipo}>
+            <option value="socks5">SOCKS5</option>
+            <option value="http">HTTP</option>
+          </select>
+        </label>
+        <label class="largo">{t('rede.host')}<input class="campo" bind:value={host} autocomplete="off" spellcheck="false" /></label>
+        <label>{t('rede.porta')}<input class="campo" bind:value={porta} inputmode="numeric" autocomplete="off" /></label>
+        <label class="largo">{t('rede.usuario')}<input class="campo" bind:value={usuario} autocomplete="off" spellcheck="false" /></label>
+        <label class="largo">
+          {t('rede.senha')}
+          <input class="campo" type="password" bind:value={senha} autocomplete="new-password" placeholder={atual?.temSenha ? t('rede.senhaGuardada') : ''} />
+        </label>
+      </div>
+
+      {#if resultado}<div class="resultado" class:ok={resultado.ok}>{resultado.texto}</div>{/if}
+
+      <div class="linha">
+        <button class="botao primario" type="button" disabled={!valido || ocupado} onclick={salvar}>{t('comum.salvar')}</button>
+        <button class="botao" type="button" disabled={!valido || ocupado} onclick={testar}>{t('comum.testar')}</button>
+        {#if atual}<button class="botao perigo" type="button" disabled={ocupado} onclick={remover}>{t('rede.remover')}</button>{/if}
+      </div>
+      <p class="pequeno muted">{t('rede.bloqueio')}</p>
+
+      <div class="sep"></div>
+      <strong>{t('rede.dispositivoTitulo')}</strong>
+      <p class="pequeno muted">{t('rede.dispositivoExplica')}</p>
+      {#if dispositivo}<div class="estado">{dispositivo}{#if atual && g.rede.saida?.fuso} · {g.rede.saida.fuso}{/if}</div>{/if}
+    </div>
+  </Modal>
+{/if}
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--t12);
+    color: var(--texto-2);
+  }
+  .grade {
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 8px;
+  }
+  .grade .largo {
+    grid-column: span 2;
+  }
+  .estado {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--raio-s);
+    background: var(--fundo-app);
+  }
+  .estado.com-proxy {
+    border-left: 3px solid var(--ok);
+  }
+  .resultado {
+    padding: 8px 10px;
+    border-radius: var(--raio-s);
+    background: color-mix(in srgb, var(--perigo) 15%, transparent);
+    font-size: var(--t12);
+    user-select: text;
+  }
+  .resultado.ok {
+    background: color-mix(in srgb, var(--ok) 15%, transparent);
+  }
+  .sep {
+    height: 1px;
+    background: var(--borda);
+    margin: 4px 0;
+  }
+  .cresce {
+    flex: 1;
+  }
+</style>

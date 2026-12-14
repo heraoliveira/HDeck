@@ -2,7 +2,7 @@ import { type SeletoresPlataforma, seletoresDasLives } from '@shared/dados/catal
 import { PADROES } from '@shared/dados/padroes-config.ts'
 import type { Live, PlataformaLive } from '@shared/tipos/dominio.ts'
 import { dominioDe, dominioPertence } from '@shared/util/texto.ts'
-import { BrowserWindow, nativeImage, session, shell, type WebContents, WebContentsView } from 'electron'
+import { BrowserWindow, nativeImage, shell, type WebContents, WebContentsView } from 'electron'
 import { z } from 'zod'
 import { type EstadoCanal, lerEstadoCanal, urlEstadoCanal } from '../../nucleo/lives/estado-canal.ts'
 import {
@@ -35,6 +35,7 @@ const particaoDa = (contaId: string) => `persist:live-${contaId}`
 
 import { bitmapLogo } from './icones.ts'
 import { CapturaPlaylist } from './live-playlist.ts'
+import { carregarNaRede, sessaoDaRede } from './rede-lives.ts'
 import { scriptResgatarBonus } from './scripts-bonus-live.ts'
 import { MUNDO_ISOLADO, scriptAlturaVideo, scriptEstadoLive, scriptQualidade } from './scripts-pagina.ts'
 import { scriptEnviarChat, scriptSeguirCanal } from './scripts-sorteio.ts'
@@ -121,11 +122,13 @@ class PaginaLiveElectron implements PaginaLive {
     wc.setAudioMuted(true) // RN-083 / RN-101
     // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    wc.on('dom-ready', () => this.gravarPreferencia())
-    wc.on('did-finish-load', () => ev.carregou(wc.getURL()))
-    wc.on('did-navigate', (_e, url) => ev.navegou(url))
+    // A página em branco que abre antes de pôr o dispositivo do grupo (RN-192) não é a live.
+    const daLive = () => wc.getURL() !== 'about:blank'
+    wc.on('dom-ready', () => daLive() && this.gravarPreferencia())
+    wc.on('did-finish-load', () => daLive() && ev.carregou(wc.getURL()))
+    wc.on('did-navigate', (_e, url) => url !== 'about:blank' && ev.navegou(url))
     wc.on('did-navigate-in-page', (_e, url, principal) => {
-      if (principal) ev.navegou(url)
+      if (principal && url !== 'about:blank') ev.navegou(url)
     })
     wc.on('render-process-gone', () => ev.morreu())
   }
@@ -160,7 +163,8 @@ class PaginaLiveElectron implements PaginaLive {
     }
     this.disponiveis = []
     if (this.janela.isDestroyed()) return
-    void this.janela.loadURL(url).catch(() => {})
+    // RN-191/RN-192: só carrega depois de pôr a sessão no proxy do grupo e a página no dispositivo dele.
+    carregarNaRede(this.janela.webContents, this.live.contaId, particaoDa(this.live.contaId), url)
   }
 
   /**
@@ -409,7 +413,12 @@ class PaginaLiveElectron implements PaginaLive {
       this.visivel = null
     })
     this.seguirQualidade(this.visivel.webContents)
-    void this.visivel.loadURL(origem.getURL()).catch(() => {})
+    carregarNaRede(
+      this.visivel.webContents,
+      this.live.contaId,
+      particaoDa(this.live.contaId),
+      origem.getURL(),
+    )
   }
 
   esconder(): void {
@@ -527,10 +536,12 @@ export class FabricaLivesElectron implements FabricaLives {
    * RN-096: estado público do canal, numa sessão à parte, só em memória e sem cookies (nenhum login vai junto).
    * Na live falsa dos testes não consulta nada.
    */
-  async estadoDoCanal(plataforma: PlataformaLive, canal: string): Promise<EstadoCanal> {
+  async estadoDoCanal(plataforma: PlataformaLive, canal: string, contaId: string): Promise<EstadoCanal> {
     if (this.urlDeTeste) return null
     try {
-      const r = await session.fromPartition('hdeck-estado-canal').fetch(urlEstadoCanal(plataforma, canal), {
+      // RN-191: pela rede do grupo da conta (o site nunca vê o IP do PC de um grupo com proxy).
+      const s = await sessaoDaRede({ contaId })
+      const r = await s.fetch(urlEstadoCanal(plataforma, canal), {
         headers: { accept: plataforma === 'kick' ? 'application/json' : 'text/html' },
         cache: 'no-store',
         signal: AbortSignal.timeout(15_000),
@@ -567,7 +578,12 @@ export class FabricaLivesElectron implements FabricaLives {
       icon: nativeImage.createFromBitmap(bitmapLogo(64), { width: 64, height: 64 }),
       webPreferences: prefsPagina(contaId),
     })
-    void w.loadURL(this.urlDeTeste ? this.urlDoCanal(plataforma, 'login') : url).catch(() => {})
+    carregarNaRede(
+      w.webContents,
+      contaId,
+      particaoDa(contaId),
+      this.urlDeTeste ? this.urlDoCanal(plataforma, 'login') : url,
+    )
   }
 }
 
@@ -612,7 +628,7 @@ export class LiveNaJanela {
         })
       }
       this.aoAbrir?.(liveId, v.webContents)
-      void v.webContents.loadURL(url).catch(() => {})
+      carregarNaRede(v.webContents, contaId, particaoDa(contaId), url)
       this.view = v
       this.janela = janela
       this.chave = chave

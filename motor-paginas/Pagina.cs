@@ -92,7 +92,7 @@ sealed class Pagina
         AplicarVisibilidade();
         await InstalarScriptUso(w);
         await w.AddScriptToExecuteOnDocumentCreatedAsync(Identidade.ScriptEsconder);
-        await Identidade.Aplicar(w);
+        await Identidade.Aplicar(w, motor.DispositivoDe(PerfilDa(Id)));
         // A rede é observada desde antes da primeira navegação: assim o vigia conhece toda conexão
         // que a página abrir (ligar depois deixaria de fora as que já existiam). Os avisos só saem com o vigia ligado.
         await LigarRede(w);

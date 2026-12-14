@@ -20,6 +20,8 @@ import type {
   Live,
   PlataformaLive,
   PoliticaForaTela,
+  ProxyGrupo,
+  SaidaRede,
   TextoVigiado,
   TipoAviso,
   Visao,
@@ -91,6 +93,7 @@ import type {
   Retangulo,
   Sistema,
 } from './portas.ts'
+import { novaSemente } from './rede/dispositivo.ts'
 import { type MotivoRecarga, VigiaSaude } from './saude/vigia.ts'
 import { googleRecusou } from './seguranca/politicas.ts'
 
@@ -121,6 +124,11 @@ export type DependenciasMotor = {
     devolver(contaId: string): void
   }
   endpoints?: { discord?: (url: string) => string; telegram?: (token: string) => string }
+  /**
+   * RN-190/RN-191: a ponte de rede de cada grupo acompanha o grupo (nasceu, mudou o proxy, saiu).
+   * Sem isto (testes do núcleo), nada muda na rede.
+   */
+  redes?: { aplicar(g: Grupo): void; remover(grupoId: string): void }
 }
 
 type Rt = {
@@ -237,6 +245,7 @@ export class Motor {
             : t('avisos.pingErro', { jogo: a.jogo.nome, n: a.n }),
           `ping:${a.jogo.id}`,
         ),
+      (jogoId) => this.rotaDoJogo(jogoId),
     )
     this.controleLives = new ControleLives(
       r,
@@ -402,6 +411,10 @@ export class Motor {
     this.lives = d.armazem.listarLives()
     this.textos = d.armazem.listarTextos()
     if (this.grupos.length === 0) this.criarGrupo(t('grupo.novoNome', { n: 1 }))
+    // RN-192: grupo sem dispositivo (backup antigo) ganha um agora, antes de qualquer conta abrir.
+    for (const g of this.grupos)
+      if (!g.dispositivo) this.salvarGrupo({ ...g, dispositivo: this.novaSemente() })
+    for (const g of this.grupos) d.redes?.aplicar(g)
     this.grupoAtualId = this.grupos[0]?.id ?? null
     this.filaLigar.definirIntervalo(this.config.geral.abrirAosPoucosSeg * 1000)
     // RN-033: restaura os grupos.
@@ -587,10 +600,67 @@ export class Motor {
       ligado: true,
       visao: 'grade',
       layout: layoutGrupoSchema.parse({}),
+      rede: { proxy: null, saida: null },
+      // RN-192: cada grupo nasce como um computador diferente.
+      dispositivo: this.novaSemente(),
     }
     this.salvarGrupo(g)
+    this.d.redes?.aplicar(g)
     this.emitirEstado()
     return g
+  }
+
+  private novaSemente(): string {
+    // Dois ids aleatórios garantem hex suficiente mesmo que o gerador não seja um UUID.
+    return novaSemente(`${this.d.gerarId()}${this.d.gerarId()}`.replace(/[^0-9a-f]/gi, '').padEnd(32, '0'))
+  }
+
+  grupo(id: string): Grupo | undefined {
+    return this.grupos.find((g) => g.id === id)
+  }
+
+  /**
+   * RN-190: define (ou tira, com null) o proxy do grupo e a saída lida no teste. Vale na hora: a ponte do
+   * grupo passa a usar o novo caminho, as contas ligadas do grupo abrem de novo (num processo novo, com o
+   * fuso da saída nova, RN-192) e as lives delas recarregam.
+   */
+  definirRedeGrupo(id: string, proxy: ProxyGrupo | null, saida: SaidaRede | null): boolean {
+    const g = this.grupos.find((x) => x.id === id)
+    if (!g) return false
+    const novo: Grupo = { ...g, rede: { proxy, saida: proxy ? saida : null } }
+    this.salvarGrupo(novo)
+    this.d.redes?.aplicar(novo)
+    for (const c of contasDoGrupo(this.contas, id)) {
+      this.rt.get(c.id)?.pagina.renovarProcesso()
+      this.controleLives.recarregarDaConta(c.id)
+    }
+    this.d.log.info('rede do grupo mudou', {
+      grupo: id,
+      proxy: proxy ? `${proxy.tipo}:${proxy.host}:${proxy.porta}` : 'direta',
+    })
+    this.emitirEstado()
+    return true
+  }
+
+  /** RN-190: guarda a saída lida no teste (IP, lugar e fuso) sem mexer em mais nada. */
+  definirSaidaGrupo(id: string, saida: SaidaRede): boolean {
+    const g = this.grupos.find((x) => x.id === id)
+    if (!g?.rede.proxy) return false
+    this.salvarGrupo({ ...g, rede: { ...g.rede, saida } })
+    this.emitirEstado()
+    return true
+  }
+
+  /** RN-191: o proxy de um grupo parou (ou voltou) de responder. */
+  avisoProxy(grupoId: string, funcionando: boolean, erro: string): void {
+    const g = this.grupos.find((x) => x.id === grupoId)
+    if (!g) return
+    if (funcionando) {
+      this.d.log.info('o proxy do grupo voltou', { grupo: grupoId })
+      return
+    }
+    this.d.log.aviso('o proxy do grupo não responde', { grupo: grupoId, erro })
+    this.avisar('proxy', null, t('avisos.proxy', { grupo: g.nome, erro }), `proxy:${grupoId}`)
   }
 
   editarGrupo(id: string, patch: { nome?: string | undefined; cor?: string | undefined }): boolean {
@@ -611,6 +681,7 @@ export class Motor {
     for (const c of contasDoGrupo(this.contas, id)) await this.apagarConta(c.id, true)
     this.grupos = this.grupos.filter((x) => x.id !== id)
     this.d.armazem.apagarGrupo(id)
+    this.d.redes?.remover(id)
     if (this.grupos.length === 0) this.criarGrupo(t('grupo.novoNome', { n: 1 }))
     if (this.grupoAtualId === id) this.grupoAtualId = this.grupos[0]?.id ?? null
     this.emitirEstado()
@@ -826,8 +897,14 @@ export class Motor {
     this.contas = novas
     const destinoLigado = this.grupos.find((g) => g.id === grupoId)?.ligado ?? false
     if (antes !== grupoId) {
+      // RN-191/RN-192: outro grupo é outra rede e outro computador: a página aberta no navegador do grupo
+      // antigo fecha e, se o grupo novo está ligado, a conta abre de novo no navegador dele. As lives da
+      // conta passam a sair pela rede do grupo novo.
+      const estavaAberta = this.rt.has(id)
+      if (estavaAberta) this.desligarConta(id)
       if (destinoLigado) this.enfileirarLigar(id)
-      else this.desligarConta(id)
+      else if (!estavaAberta) this.desligarConta(id)
+      this.controleLives.recarregarDaConta(id)
     }
     this.emitirEstado()
     return true
@@ -1883,6 +1960,7 @@ export class Motor {
     const podem = new Set(this.rt.keys())
     for (const c of this.contas) if (c.livesSemJogo) podem.add(c.id)
     this.controleLives.sincronizar(this.lives, podem)
+    this.atualizarEnergia()
   }
 
   // ======================= cofre =======================
@@ -2039,8 +2117,14 @@ export class Motor {
   // ======================= utilidades =======================
 
   /** RN-055: impede o PC de dormir enquanto houver conta ligada. */
+  /**
+   * RN-102: o PC não dorme com conta ligada **ou com live aberta** (as lives de contas desligadas, com
+   * "Lives continuam com o jogo desligado", também precisam do PC acordado para contar o tempo assistido).
+   */
   private atualizarEnergia(): void {
-    this.d.sistema.impedirDormir(this.config.geral.impedirDormir && this.rt.size > 0)
+    this.d.sistema.impedirDormir(
+      this.config.geral.impedirDormir && (this.rt.size > 0 || this.controleLives.abertas() > 0),
+    )
   }
 
   private precisaVigia(_id: string): boolean {
@@ -2062,6 +2146,15 @@ export class Motor {
   private jogoDe(id: string): Jogo | undefined {
     const c = this.conta(id)
     return c ? this.jogos.find((j) => j.id === c.jogoId) : undefined
+  }
+
+  /** RN-130/RN-191: o ping de um jogo sai pela rede do grupo da primeira conta ligada dele. */
+  private rotaDoJogo(jogoId: string): string | null {
+    for (const id of this.rt.keys()) {
+      const c = this.conta(id)
+      if (c?.jogoId === jogoId) return c.grupoId
+    }
+    return null
   }
 
   private jogosLigados(): Jogo[] {
