@@ -21,6 +21,7 @@ export const NOMES_CANAIS = [
   'grupos.proxyRemover',
   'grupos.dispositivo',
   'grupos.placas',
+  'grupos.redeFalhas',
   'grupos.placaDefinir',
   'contas.adicionar',
   'contas.editar',

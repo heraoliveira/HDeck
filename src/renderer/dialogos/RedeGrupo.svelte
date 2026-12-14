@@ -114,10 +114,20 @@ const valido = $derived(
   host.trim().length > 0 && Number.isInteger(Number(porta)) && Number(porta) >= 1 && Number(porta) <= 65535,
 )
 
-function textoSaida(s: Omit<SaidaRede, 'em'> | null): string {
-  if (!s) return ''
+function textoSaida(s: Partial<Omit<SaidaRede, 'em'>> | null): string {
+  if (!s?.ip) return ''
   const lugar = [s.cidade, s.pais].filter(Boolean).join(' · ')
-  return t('rede.saida', { ip: s.ip, lugar: lugar || '?', fuso: s.fuso || '?' })
+  let txt = t('rede.saida', { ip: s.ip, lugar: lugar || '?', fuso: s.fuso || '?' })
+  if (s.operadora) txt += ` · ${s.operadora}`
+  // Proxy que muda de IP a cada conexão: o jogo vê a conta pulando de lugar e derruba o login.
+  if (s.rotativo) txt += `. ${t('rede.rotativo')}`
+  return txt
+}
+
+type Falha = { em: number; alvo: string; erro: string }
+let falhas: Falha[] | null = $state(null)
+async function verFalhas() {
+  falhas = (await tentar<'grupos.redeFalhas', Falha[]>('grupos.redeFalhas', { id: grupoId })) ?? []
 }
 
 type RespTeste = { ok: boolean; erro?: string; detalhe?: string; saida?: Omit<SaidaRede, 'em'> }
@@ -245,6 +255,23 @@ async function remover() {
       <p class="pequeno muted">{t('rede.bloqueio')}</p>
 
       <div class="sep"></div>
+      <div class="linha">
+        <strong class="cresce">{t('rede.falhasTitulo')}</strong>
+        <button class="botao" type="button" onclick={verFalhas}>{t('rede.falhasVer')}</button>
+      </div>
+      {#if falhas}
+        {#if falhas.length === 0}
+          <p class="pequeno muted">{t('rede.falhasNenhuma')}</p>
+        {:else}
+          <div class="falhas pequeno">
+            {#each falhas as f (f.em + f.alvo)}
+              <div>{new Date(f.em).toLocaleTimeString()} · {f.alvo} · {f.erro}</div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+
+      <div class="sep"></div>
       <strong>{t('rede.dispositivoTitulo')}</strong>
       <p class="pequeno muted">{t('rede.dispositivoExplica')}</p>
       {#if dispositivo}<div class="estado">{dispositivo}{#if atual && g.rede.saida?.fuso} · {g.rede.saida.fuso}{/if}</div>{/if}
@@ -301,5 +328,11 @@ async function remover() {
   }
   .cresce {
     flex: 1;
+  }
+  .falhas {
+    max-height: 140px;
+    overflow: auto;
+    user-select: text;
+    font-family: var(--fonte-mono, monospace);
   }
 </style>

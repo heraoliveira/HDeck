@@ -98,6 +98,10 @@ export const saidaRedeSchema = z.object({
   pais: z.string().max(80).default(''),
   cidade: z.string().max(120).default(''),
   fuso: z.string().max(64).default(''),
+  /** Dona do IP de saída (ex.: "AS28573 Claro S.A."). */
+  operadora: z.string().max(120).default(''),
+  /** O proxy trocou de IP entre duas conexões do teste (rotativo): o jogo vê a conta pulando de lugar. */
+  rotativo: z.boolean().default(false),
   em: z.number().int(),
 })
 export type SaidaRede = z.infer<typeof saidaRedeSchema>

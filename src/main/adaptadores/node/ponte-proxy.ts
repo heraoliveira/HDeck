@@ -51,7 +51,16 @@ export async function resolverNaPlaca(host: string, ip: string): Promise<string>
   return ips[0]
 }
 
-export type ResultadoTeste = { ip: string; pais: string; cidade: string; fuso: string }
+export type ResultadoTeste = {
+  ip: string
+  pais: string
+  cidade: string
+  fuso: string
+  /** Dona do IP (ex.: "AS28573 Claro S.A."): mostra se o proxy é mesmo de internet de casa. */
+  operadora: string
+  /** O IP mudou entre duas conexões seguidas (proxy rotativo). */
+  rotativo: boolean
+}
 
 const ESPERA_MS = 15_000
 
@@ -468,7 +477,8 @@ export class PonteProxy {
    * RN-190: confere a saída e descobre o IP, o lugar e o fuso dela (ipinfo.io, por HTTPS e pela própria
    * saída). Só roda quando a dona testa ou salva o proxy.
    */
-  async testar(saida: Saida = this.saida): Promise<ResultadoTeste> {
+  /** Uma consulta ao ipinfo.io pela saída (conexão nova a cada vez). */
+  private async consultar(saida: Saida): Promise<Record<string, unknown>> {
     const abrir = (host: string, porta: number) => this.conectarPela(saida, host, porta)
     const corpo = await new Promise<string>((ok, erro) => {
       const req = pedidoHttps(
@@ -501,15 +511,28 @@ export class PonteProxy {
       req.on('error', erro)
       req.end()
     })
-    const j = JSON.parse(corpo) as Record<string, unknown>
+    return JSON.parse(corpo) as Record<string, unknown>
+  }
+
+  /**
+   * RN-190: confere a saída e descobre o IP, o lugar, o fuso e a operadora dela (ipinfo.io, por HTTPS e
+   * pela própria saída). Consulta duas vezes, por conexões diferentes: proxy que troca de IP a cada
+   * conexão (rotativo) faz o jogo ver a mesma conta vindo de vários lugares e derruba o login.
+   */
+  async testar(saida: Saida = this.saida): Promise<ResultadoTeste> {
     const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
-    const ip = texto(j.ip, 64)
+    const a = await this.consultar(saida)
+    const ip = texto(a.ip, 64)
     if (!ip) throw new Error('o teste não trouxe o IP')
+    const b = await this.consultar(saida).catch(() => null)
+    const outro = b ? texto(b.ip, 64) : ''
     return {
       ip,
-      pais: texto(j.country, 80),
-      cidade: [texto(j.city, 60), texto(j.region, 60)].filter(Boolean).join(', '),
-      fuso: texto(j.timezone, 64),
+      pais: texto(a.country, 80),
+      cidade: [texto(a.city, 60), texto(a.region, 60)].filter(Boolean).join(', '),
+      fuso: texto(a.timezone, 64),
+      operadora: texto(a.org, 120),
+      rotativo: outro !== '' && outro !== ip,
     }
   }
 

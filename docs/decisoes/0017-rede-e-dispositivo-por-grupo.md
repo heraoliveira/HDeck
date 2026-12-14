@@ -52,6 +52,9 @@ Pedido da dona: um grupo sai pelo Wi-Fi ligado ao roteador do celular (4G) com o
 - Só IPv4 (o endereço IPv6 da placa não é usado; destino só com IPv6 falha).
 - Para o Wi-Fi ficar ligado junto com o cabo, o Windows não pode desconectá-lo sozinho (política "Minimizar o número de conexões simultâneas"); ver `docs/TESTE-MANUAL.md`.
 
+## Proxy residencial que não deixou entrar no pokeAFK (mesmo dia)
+A tela de login abriu pelo proxy, mas o login deu "Sem conexão com o servidor". No código do jogo, essa frase sai quando o WebSocket do canal (`wss://c1…c32.pokeafk.io`) cai **antes** da resposta do servidor; o bloqueio de proxy do jogo é outro (código `vpn`, com outra mensagem). Ou seja: a conexão do canal não abriu ou caiu, e não houve recusa explícita por proxy. Causas prováveis, nesta ordem: proxy **rotativo** (um IP por conexão: a página, a verificação do Cloudflare e o canal saem de IPs diferentes), limite de conexões simultâneas do plano do proxy, ou o vendedor bloqueando portas/WebSocket. O HDeck agora mostra a operadora do IP, avisa proxy rotativo no teste e guarda as conexões que falharam (destino e motivo) para o próximo diagnóstico. Os registros do HDeck (`main.log`) pararam de ser escritos em 28/11 no PC da dona; o `rede.log` é escrito à parte.
+
 ## Consequências
 - Todo o tráfego das contas e das lives passa pelo processo principal do HDeck (a ponte). Copiar bytes entre sockets no Node é barato (sem cópia em JavaScript, só `pipe`), mas um trabalho síncrono longo no processo principal atrasaria a rede das contas; se a bancada mostrar isso, a ponte vai para um `utilityProcess` sem mudar mais nada.
 - Um navegador por grupo ligado (mais memória, ver acima). Grupo desligado não tem navegador aberto.

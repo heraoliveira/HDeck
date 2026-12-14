@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- Teste do proxy mostra a operadora do IP e avisa quando o proxy troca de IP a cada conexão (rotativo), que derruba o login nos jogos. *Rede e dispositivo* lista as conexões do grupo que falharam (também em `logs\rede.log`).
+
 - **Placa de rede por grupo:** em *Rede e dispositivo*, escolha por qual conexão do PC o grupo sai — por exemplo o Wi-Fi ligado ao roteador do celular, com o PC no cabo. Com o Wi-Fi escolhido, o grupo só sai por ele e só na rede do celular: se o Wi-Fi desligar, ficar sem sinal ou conectar em outra rede (como a de casa), o grupo fica sem internet; nunca usa a rede do PC. Os grupos que já existiam continuam no cabo.
 
 - **Proxy por grupo** (no `⋯` do grupo → *Rede e dispositivo*): SOCKS5 ou HTTP, com usuário e senha; dá para colar o proxy como o vendedor entrega. Com proxy, tudo das contas do grupo sai só por ele — jogo, pop-ups, logins, lives, ping e consulta do canal — e, se o proxy cair, as contas ficam sem internet em vez de sair pela internet do PC (sem DNS, QUIC ou WebRTC por fora). O teste mostra o IP, o lugar e o fuso de saída. Aviso novo quando o proxy de um grupo não responde.

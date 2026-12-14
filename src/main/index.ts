@@ -292,6 +292,7 @@ async function iniciar(): Promise<void> {
   const redes = new RedesDosGrupos({
     log,
     ssid: (placa) => vigiaWifi.ssidDe(placa),
+    arquivoRegistro: join(pastaDados, 'logs', 'rede.log'),
     senha: (grupoId) => cofre.segredo(`proxy:${grupoId}`),
     aoMudarSaude: (grupoId, funcionando, erro) => motor?.avisoProxy(grupoId, funcionando, erro),
   })
@@ -833,6 +834,7 @@ async function iniciar(): Promise<void> {
           }
         })
         .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome)),
+    'grupos.redeFalhas': (e) => redes.falhas(e.id),
     'grupos.placaDefinir': async (e) => {
       // RN-193: placa Wi-Fi fica presa à rede em que está agora; desconectada, não dá para escolher.
       // Se a rede Wi-Fi mudou agora, os outros grupos presos a uma placa também ficam sabendo.
