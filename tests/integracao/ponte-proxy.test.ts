@@ -294,7 +294,7 @@ describe('RN-190/RN-191 · ponte de rede do grupo', () => {
   async function ponteComPlacas(estado: { ssid: string | undefined; ip: string | null }) {
     const resolvidos: string[] = []
     const p = new PonteProxy(undefined, {
-      endereco: (placa) => (placa === 'Wi-Fi' ? estado.ip : null),
+      endereco: (placa) => (placa === 'Wi-Fi' || placa === 'Ethernet 2' ? estado.ip : null),
       resolver: async (host, ip) => {
         resolvidos.push(`${host}@${ip}`)
         return '127.0.0.1'
@@ -344,13 +344,46 @@ describe('RN-190/RN-191 · ponte de rede do grupo', () => {
     expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(200)
   })
 
+  it('RN-193: placa com nome de Wi-Fi que o Windows não informou a rede: nada sai', async () => {
+    const s = await site()
+    const p = new PonteProxy(undefined, {
+      endereco: () => '127.0.0.1',
+      resolver: async () => '127.0.0.1',
+      ssid: () => undefined,
+    })
+    await p.iniciar()
+    fechar.push(() => p.parar())
+    p.definirSaida({ modo: 'direta', placa: 'Wi-Fi 2', wifi: null })
+    expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(502)
+    // Placa de cabo (sem cara de Wi-Fi) não precisa de rede Wi-Fi.
+    p.definirSaida({ modo: 'direta', placa: 'Ethernet 2', wifi: null })
+    expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(200)
+  })
+
+  it('RN-193: sem proxy, rede sem resposta pela placa conta para o aviso; site recusando, não', async () => {
+    const saude: boolean[] = []
+    const p = new PonteProxy((ok) => saude.push(ok), {
+      endereco: () => '127.0.0.1',
+      resolver: async () => '127.0.0.1',
+      ssid: () => undefined,
+    })
+    await p.iniciar()
+    fechar.push(() => p.parar())
+    p.definirSaida({ modo: 'direta', placa: 'Ethernet 2' })
+    for (let i = 0; i < 3; i++) expect((await viaConnect(p.porta, '127.0.0.1', 1)).status).toBe(502)
+    expect(saude).toEqual([])
+    // 192.0.2.1 (endereço de documentação) a partir de 127.0.0.1: a rede não alcança.
+    for (let i = 0; i < 3; i++) expect((await viaConnect(p.porta, '192.0.2.1', 443)).status).toBe(502)
+    expect(saude).toEqual([false])
+  })
+
   it('RN-193: o proxy também é alcançado pela placa escolhida', async () => {
     const s = await site()
     const px = await socks5()
     const estado = { ssid: undefined as string | undefined, ip: '127.0.0.1' as string | null }
     const { p } = await ponteComPlacas(estado)
     const proxy = { tipo: 'socks5' as const, host: '127.0.0.1', porta: px.porta, usuario: '', senha: '' }
-    p.definirSaida({ modo: 'proxy', proxy, placa: 'Wi-Fi' })
+    p.definirSaida({ modo: 'proxy', proxy, placa: 'Ethernet 2' })
     expect((await viaConnect(p.porta, 'localhost', s.porta)).status).toBe(200)
     estado.ip = null
     expect((await viaConnect(p.porta, 'localhost', s.porta)).status).toBe(502)

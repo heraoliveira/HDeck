@@ -11,7 +11,15 @@ function ligar(m: ReturnType<typeof montarMotor>, grupoId: string, n: number) {
 }
 
 const proxy = { tipo: 'socks5' as const, host: 'p.exemplo', porta: 1080, usuario: 'u', temSenha: true }
-const saida = { ip: '1.2.3.4', pais: 'US', cidade: 'Nova York', fuso: 'America/New_York', em: 1 }
+const saida = {
+  ip: '1.2.3.4',
+  pais: 'US',
+  cidade: 'Nova York',
+  fuso: 'America/New_York',
+  operadora: 'AS1 Casa',
+  rotativo: false,
+  em: 1,
+}
 
 describe('RN-190 a RN-192 · rede e dispositivo dos grupos (núcleo)', () => {
   it('RN-192: cada grupo nasce com um dispositivo próprio, e a ponte dele é criada junto', () => {

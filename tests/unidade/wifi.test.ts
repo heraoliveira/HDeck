@@ -32,6 +32,9 @@ describe('RN-193 · redes Wi-Fi do Windows', () => {
     ])
     expect([...lerInterfacesWifi(EN)]).toEqual([['Wi-Fi', 'Casa: 5G']])
     expect(lerInterfacesWifi('').size).toBe(0)
+    // Windows noutro idioma: o nome é a primeira linha de cada placa.
+    const DE = `Es gibt 1 Schnittstelle auf dem System:\n\n    Bezeichnung    : WLAN\n    Status         : Verbunden\n    SSID           : Handy\n`
+    expect([...lerInterfacesWifi(DE)]).toEqual([['WLAN', 'Handy']])
   })
 
   it('RN-193: avisa só quando uma placa muda de rede; sem netsh, nenhuma rede conhecida', async () => {

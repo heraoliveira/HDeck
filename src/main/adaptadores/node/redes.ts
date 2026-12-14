@@ -1,3 +1,4 @@
+import { appendFile } from 'node:fs'
 import type { Grupo } from '@shared/tipos/dominio.ts'
 import type { ProxyComSenha } from '@shared/util/proxy.ts'
 import type { Log } from '../../nucleo/portas.ts'
@@ -17,7 +18,12 @@ export type OpcoesRedes = {
   aoMudarSaude: (grupoId: string, funcionando: boolean, erro: string) => void
   /** RN-193: SSID atual de uma placa Wi-Fi (undefined = não é Wi-Fi). */
   ssid?: (placa: string) => string | undefined
+  /** Arquivo de texto com cada conexão que falhou (diagnóstico da rede; sem senhas nem endereços completos). */
+  arquivoRegistro?: string
 }
+
+/** Uma conexão do grupo que não abriu. */
+export type FalhaDeRede = { em: number; alvo: string; erro: string }
 
 /**
  * RN-190/RN-191: uma ponte de rede por grupo. A porta da ponte de um grupo não muda enquanto o HDeck está
@@ -81,9 +87,26 @@ export class RedesDosGrupos {
 
   /** Conexões que falharam, no registro: cada alvo no máximo uma vez a cada 5 min (sem endereço completo). */
   private readonly falhasVistas = new Map<string, number>()
+  private readonly recentes = new Map<string, FalhaDeRede[]>()
+
+  /** As últimas conexões do grupo que não abriram (as mais novas primeiro). */
+  falhas(grupoId: string): FalhaDeRede[] {
+    return [...(this.recentes.get(grupoId) ?? [])].reverse()
+  }
+
   private registrarFalha(grupoId: string, alvo: string, erro: string): void {
-    const chave = `${grupoId}|${alvo}`
     const agora = Date.now()
+    const lista = this.recentes.get(grupoId) ?? []
+    lista.push({ em: agora, alvo, erro: erro.slice(0, 200) })
+    if (lista.length > 30) lista.splice(0, lista.length - 30)
+    this.recentes.set(grupoId, lista)
+    if (this.o.arquivoRegistro)
+      appendFile(
+        this.o.arquivoRegistro,
+        `${new Date(agora).toISOString()} grupo=${grupoId} alvo=${alvo} erro=${erro.replace(/\s+/g, ' ').slice(0, 200)}\n`,
+        () => {},
+      )
+    const chave = `${grupoId}|${alvo}`
     if ((this.falhasVistas.get(chave) ?? 0) > agora - 300_000) return
     if (this.falhasVistas.size > 500) this.falhasVistas.clear()
     this.falhasVistas.set(chave, agora)

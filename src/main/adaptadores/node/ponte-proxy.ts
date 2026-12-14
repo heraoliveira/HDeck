@@ -51,7 +51,16 @@ export async function resolverNaPlaca(host: string, ip: string): Promise<string>
   return ips[0]
 }
 
-export type ResultadoTeste = { ip: string; pais: string; cidade: string; fuso: string }
+export type ResultadoTeste = {
+  ip: string
+  pais: string
+  cidade: string
+  fuso: string
+  /** Dona do IP (ex.: "AS28573 Claro S.A."): mostra se o proxy é mesmo de internet de casa. */
+  operadora: string
+  /** O IP mudou entre duas conexões seguidas (proxy rotativo). */
+  rotativo: boolean
+}
 
 const ESPERA_MS = 15_000
 
@@ -73,6 +82,18 @@ class ErroDoAlvo extends Error {}
 
 /** RN-193: a placa de rede do grupo não está conectada (conta como falha da rede do grupo). */
 class ErroDaPlaca extends Error {}
+
+/** Erro que diz que a rede (não o site) falhou: sem rota, rede fora, endereço indisponível, sem resposta. */
+function falhaDeRede(e: unknown): boolean {
+  const c = (e as { code?: string }).code ?? ''
+  return (
+    ['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'ETIMEDOUT', 'EINVAL'].includes(c) ||
+    /^sem resposta de /.test(String((e as Error).message ?? ''))
+  )
+}
+
+/** RN-193: nome que o Windows dá às placas Wi-Fi (para nunca tratar uma delas como cabo). */
+export const PARECE_WIFI = /wi-?fi|wireless|wlan|802\.11/i
 
 /** Lê bytes do socket até `fim` aparecer (ou até `limite`); o que sobrar volta para o socket. */
 function lerAte(s: Socket, fim: (b: Buffer) => number, limite = 16_384): Promise<Buffer> {
@@ -271,7 +292,9 @@ export class PonteProxy {
     if (!placa) return (h, p) => abrirTcp(h, p)
     return async (h, p) => {
       const agora = this.placas.ssid(placa)
-      if (agora !== undefined || wifi) {
+      // Placa com nome de Wi-Fi que o netsh não mostrou também conta como Wi-Fi: sem a rede escolhida
+      // conferida, nada sai (nunca sai por uma rede Wi-Fi qualquer).
+      if (agora !== undefined || wifi || PARECE_WIFI.test(placa)) {
         // Placa Wi-Fi: só na rede escolhida. Noutra (ex.: o roteador de casa) ou desconectada, nada sai.
         if (!wifi) throw new ErroDaPlaca(`a placa "${placa}" é Wi-Fi e o grupo não tem a rede dela escolhida`)
         if (agora !== wifi) throw new ErroDaPlaca(`o Wi-Fi "${placa}" não está na rede "${wifi}"`)
@@ -357,7 +380,11 @@ export class PonteProxy {
       return sock
     } catch (e) {
       this.aoFalhar(`${host}:${porta}`, String((e as Error).message ?? e))
-      const daRede = e instanceof ErroDaPlaca || (s.modo === 'proxy' && !(e instanceof ErroDoAlvo))
+      const daRede =
+        e instanceof ErroDaPlaca ||
+        (s.modo === 'proxy' && !(e instanceof ErroDoAlvo)) ||
+        // RN-193: sem proxy, pela placa escolhida: rede inalcançável ou sem resposta é falha da placa.
+        (s.modo === 'direta' && !!s.placa && falhaDeRede(e))
       if (s === this.saida && daRede) {
         this.falhasSeguidas++
         if (this.falhasSeguidas === 3) this.aoMudarSaude(false, String((e as Error).message ?? e))
@@ -450,7 +477,8 @@ export class PonteProxy {
    * RN-190: confere a saída e descobre o IP, o lugar e o fuso dela (ipinfo.io, por HTTPS e pela própria
    * saída). Só roda quando a dona testa ou salva o proxy.
    */
-  async testar(saida: Saida = this.saida): Promise<ResultadoTeste> {
+  /** Uma consulta ao ipinfo.io pela saída (conexão nova a cada vez). */
+  private async consultar(saida: Saida): Promise<Record<string, unknown>> {
     const abrir = (host: string, porta: number) => this.conectarPela(saida, host, porta)
     const corpo = await new Promise<string>((ok, erro) => {
       const req = pedidoHttps(
@@ -483,15 +511,28 @@ export class PonteProxy {
       req.on('error', erro)
       req.end()
     })
-    const j = JSON.parse(corpo) as Record<string, unknown>
+    return JSON.parse(corpo) as Record<string, unknown>
+  }
+
+  /**
+   * RN-190: confere a saída e descobre o IP, o lugar, o fuso e a operadora dela (ipinfo.io, por HTTPS e
+   * pela própria saída). Consulta duas vezes, por conexões diferentes: proxy que troca de IP a cada
+   * conexão (rotativo) faz o jogo ver a mesma conta vindo de vários lugares e derruba o login.
+   */
+  async testar(saida: Saida = this.saida): Promise<ResultadoTeste> {
     const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
-    const ip = texto(j.ip, 64)
+    const a = await this.consultar(saida)
+    const ip = texto(a.ip, 64)
     if (!ip) throw new Error('o teste não trouxe o IP')
+    const b = await this.consultar(saida).catch(() => null)
+    const outro = b ? texto(b.ip, 64) : ''
     return {
       ip,
-      pais: texto(j.country, 80),
-      cidade: [texto(j.city, 60), texto(j.region, 60)].filter(Boolean).join(', '),
-      fuso: texto(j.timezone, 64),
+      pais: texto(a.country, 80),
+      cidade: [texto(a.city, 60), texto(a.region, 60)].filter(Boolean).join(', '),
+      fuso: texto(a.timezone, 64),
+      operadora: texto(a.org, 120),
+      rotativo: outro !== '' && outro !== ip,
     }
   }
 

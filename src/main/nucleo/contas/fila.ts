@@ -76,6 +76,12 @@ export class FilaEscalonada {
     const espera = Math.max(0, this.ultimaEm + this.intervaloMs - this.relogio.agora())
     this.timer = this.relogio.depois(espera, () => {
       this.timer = null
+      // O temporizador do sistema pode disparar um pouco antes do relógio (o laço de eventos mede o
+      // tempo no começo da volta): nunca roda antes do intervalo; espera o que falta.
+      if (this.relogio.agora() < this.ultimaEm + this.intervaloMs) {
+        this.agendar()
+        return
+      }
       this.executarProxima()
     })
   }

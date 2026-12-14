@@ -8,12 +8,21 @@ import { execFile } from 'node:child_process'
 export function lerInterfacesWifi(texto: string): Map<string, string> {
   const r = new Map<string, string>()
   let placa: string | null = null
+  let novoBloco = true
   for (const linha of texto.split(/\r?\n/)) {
     const m = /^\s*([^:]+?)\s*:\s?(.*)$/.exec(linha)
-    if (!m) continue
+    if (!m) {
+      // Linha em branco (ou de texto solto) separa as placas.
+      novoBloco = true
+      continue
+    }
     const rotulo = m[1]!.trim()
     const valor = m[2]!.trim()
-    if (/^(name|nome|nombre)$/i.test(rotulo)) {
+    // Cabeçalho ("Há 2 interfaces no sistema:") não tem valor.
+    if (!valor) continue
+    // O nome é a primeira linha de cada placa, qualquer que seja o idioma do Windows.
+    if (novoBloco || /^(name|nome|nombre|nom)$/i.test(rotulo)) {
+      novoBloco = false
       placa = valor
       r.set(placa, '')
     } else if (placa && rotulo === 'SSID') {
