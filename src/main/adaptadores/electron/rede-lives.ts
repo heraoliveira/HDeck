@@ -17,6 +17,23 @@ export const redeDasContas: { daConta: (contaId: string) => RedeDaConta | null; 
 
 const proxyAplicado = new WeakMap<Session, string>()
 
+/** Promessa com prazo: nada aqui pode prender a página da live sem carregar. */
+function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((ok, erro) => {
+    const t = setTimeout(() => erro(new Error('sem resposta')), ms)
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        ok(v)
+      },
+      (e: unknown) => {
+        clearTimeout(t)
+        erro(e)
+      },
+    )
+  })
+}
+
 /** Põe a sessão no proxy da ponte do grupo (vale para tudo o que usar a sessão). */
 async function apontar(s: Session, porta: number): Promise<void> {
   const regra = `http://127.0.0.1:${porta}`
@@ -44,11 +61,16 @@ const scriptsPostos = new WeakMap<WebContents, { id: string; script: string }>()
  * ruído de desenho e áudio), pelo protocolo de depuração do Chromium, antes do primeiro documento.
  */
 async function aplicarDispositivo(wc: WebContents, r: RedeDaConta): Promise<void> {
+  // Sem documento ainda não há processo da página, e o protocolo de depuração espera por ele para sempre:
+  // a página abre em branco (local, sem rede) antes.
+  if (!wc.getURL()) await comLimite(wc.loadURL('about:blank'), 5000)
+  if (wc.isDestroyed()) return
   const d = wc.debugger
   depuradorFixo.add(wc)
   if (!d.isAttached()) d.attach('1.3')
   const versao = process.versions.chrome ?? ''
-  const tentar = (metodo: string, p: Record<string, unknown>) => d.sendCommand(metodo, p).catch(() => {})
+  const tentar = (metodo: string, p: Record<string, unknown>) =>
+    comLimite(d.sendCommand(metodo, p), 3000).catch(() => {})
   await tentar('Emulation.setUserAgentOverride', {
     userAgent: wc.getUserAgent(),
     userAgentMetadata: metadadosDoAgente('Google Chrome', versao, r.perfil),
@@ -57,11 +79,12 @@ async function aplicarDispositivo(wc: WebContents, r: RedeDaConta): Promise<void
   if (r.fuso) await tentar('Emulation.setTimezoneOverride', { timezoneId: r.fuso })
   const posto = scriptsPostos.get(wc)
   if (posto?.script !== r.script) {
-    await d.sendCommand('Page.enable')
+    await comLimite(d.sendCommand('Page.enable'), 3000)
     if (posto) await tentar('Page.removeScriptToEvaluateOnNewDocument', { identifier: posto.id })
-    const novo = (await d.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: r.script })) as {
-      identifier: string
-    }
+    const novo = (await comLimite(
+      d.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: r.script }),
+      3000,
+    )) as { identifier: string }
     scriptsPostos.set(wc, { id: novo.identifier, script: r.script })
   }
 }

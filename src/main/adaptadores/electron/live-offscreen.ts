@@ -122,11 +122,13 @@ class PaginaLiveElectron implements PaginaLive {
     wc.setAudioMuted(true) // RN-083 / RN-101
     // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    wc.on('dom-ready', () => this.gravarPreferencia())
-    wc.on('did-finish-load', () => ev.carregou(wc.getURL()))
-    wc.on('did-navigate', (_e, url) => ev.navegou(url))
+    // A página em branco que abre antes de pôr o dispositivo do grupo (RN-192) não é a live.
+    const daLive = () => wc.getURL() !== 'about:blank'
+    wc.on('dom-ready', () => daLive() && this.gravarPreferencia())
+    wc.on('did-finish-load', () => daLive() && ev.carregou(wc.getURL()))
+    wc.on('did-navigate', (_e, url) => url !== 'about:blank' && ev.navegou(url))
     wc.on('did-navigate-in-page', (_e, url, principal) => {
-      if (principal) ev.navegou(url)
+      if (principal && url !== 'about:blank') ev.navegou(url)
     })
     wc.on('render-process-gone', () => ev.morreu())
   }
