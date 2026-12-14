@@ -276,7 +276,11 @@ sealed class Motor
         {
             case "carregar": pg.Carregar(S(m, "url")); return null;
             case "recarregar": await pg.Recarregar(B(m, "semCache")); return null;
-            case "renovar": await pg.Renovar(); return null;
+            case "renovar":
+                // RN-192: o processo novo pega o dispositivo atual do grupo (ex.: fuso de um proxy novo).
+                if (m["dispositivo"] is JsonObject disp) dispositivos[Pagina.PerfilDa(pg.Id)] = disp.DeepClone().AsObject();
+                await pg.Renovar();
+                return null;
             case "fechar":
                 paginas.Remove(pg.Id);
                 pg.Fechar();

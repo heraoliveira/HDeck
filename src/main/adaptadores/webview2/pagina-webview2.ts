@@ -286,7 +286,12 @@ class PaginaWebView2 implements PaginaConta {
     this.semResposta = false
     this.pidAtual = null
     this.carregando = true
-    this.d.motor.enviar('renovar', { conta: this.conta.id })
+    // RN-192: o processo novo leva o dispositivo atual do grupo (ex.: o fuso de um proxy novo).
+    const rede = this.d.redeDaConta(this.conta.id)
+    this.d.motor.enviar('renovar', {
+      conta: this.conta.id,
+      ...(rede ? { dispositivo: rede.dispositivo } : {}),
+    })
   }
 
   fechar(): void {
