@@ -71,14 +71,9 @@ async function aplicarDispositivo(wc: WebContents, r: RedeDaConta): Promise<void
   const versao = process.versions.chrome ?? ''
   const tentar = (metodo: string, p: Record<string, unknown>) =>
     comLimite(d.sendCommand(metodo, p), 3000).catch(() => {})
-  await tentar('Emulation.setUserAgentOverride', {
-    userAgent: wc.getUserAgent(),
-    userAgentMetadata: metadadosDoAgente('Google Chrome', versao, r.perfil),
-  })
-  await tentar('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: r.perfil.nucleos })
-  if (r.fuso) await tentar('Emulation.setTimezoneOverride', { timezoneId: r.fuso })
   const posto = scriptsPostos.get(wc)
-  if (posto?.script !== r.script) {
+  const script = async () => {
+    if (posto?.script === r.script) return
     await comLimite(d.sendCommand('Page.enable'), 3000)
     if (posto) await tentar('Page.removeScriptToEvaluateOnNewDocument', { identifier: posto.id })
     const novo = (await comLimite(
@@ -87,6 +82,16 @@ async function aplicarDispositivo(wc: WebContents, r: RedeDaConta): Promise<void
     )) as { identifier: string }
     scriptsPostos.set(wc, { id: novo.identifier, script: r.script })
   }
+  // Tudo de uma vez: a live espera por isto antes de carregar.
+  await Promise.all([
+    tentar('Emulation.setUserAgentOverride', {
+      userAgent: wc.getUserAgent(),
+      userAgentMetadata: metadadosDoAgente('Google Chrome', versao, r.perfil),
+    }),
+    tentar('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: r.perfil.nucleos }),
+    r.fuso ? tentar('Emulation.setTimezoneOverride', { timezoneId: r.fuso }) : null,
+    script(),
+  ])
 }
 
 /**
