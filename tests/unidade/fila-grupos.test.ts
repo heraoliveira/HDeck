@@ -44,6 +44,36 @@ describe('fila escalonada', () => {
     ])
   })
 
+  it('RN-057 temporizador que dispara antes do relógio não adianta a fila (espera o que falta)', () => {
+    let t = 0
+    const pendentes: { ms: number; fn: () => void }[] = []
+    // Relógio cujo temporizador volta 2 s "antes da hora" (como o laço de eventos com o tempo atrasado).
+    const relogio = {
+      agora: () => t,
+      depois: (ms: number, fn: () => void) => {
+        pendentes.push({ ms, fn })
+        return () => {}
+      },
+      aCada: () => () => {},
+    }
+    const feitas: number[] = []
+    const f = new FilaEscalonada(relogio, 20_000)
+    f.adicionar({ chave: 'a', executar: () => feitas.push(t) })
+    f.adicionar({ chave: 'b', executar: () => feitas.push(t) })
+    const disparar = (adiantado: number) => {
+      const p = pendentes.shift()!
+      t += Math.max(0, p.ms - adiantado)
+      p.fn()
+    }
+    disparar(0)
+    expect(feitas).toEqual([0])
+    disparar(2000)
+    expect(feitas).toEqual([0])
+    expect(pendentes[0]!.ms).toBe(2000)
+    disparar(0)
+    expect(feitas).toEqual([0, 20_000])
+  })
+
   it('RN-181 mostra o progresso do lote e não repete a mesma chave', () => {
     const r = new RelogioFalso()
     const prog: string[] = []
