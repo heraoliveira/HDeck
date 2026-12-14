@@ -22,7 +22,7 @@ describe('RN-190 a RN-192 · rede e dispositivo dos grupos (núcleo)', () => {
     expect(b!.dispositivo).toMatch(/^[0-9a-f]{32}$/)
     expect(a!.dispositivo).not.toBe(b!.dispositivo)
     expect(m.redes.aplicadas.map((g) => g.id)).toContain(g2.id)
-    expect(g2.rede).toEqual({ proxy: null, saida: null })
+    expect(g2.rede).toEqual({ proxy: null, saida: null, placa: null, wifi: null })
   })
 
   it('RN-192: grupo sem dispositivo (backup antigo) ganha um ao abrir, e todos os grupos ganham a ponte', () => {
@@ -45,7 +45,7 @@ describe('RN-190 a RN-192 · rede e dispositivo dos grupos (núcleo)', () => {
     const cargas = live.carregamentos.length
     m.redes.aplicadas.length = 0
     expect(m.motor.definirRedeGrupo(m.grupoId, proxy, saida)).toBe(true)
-    expect(m.motor.grupo(m.grupoId)?.rede).toEqual({ proxy, saida })
+    expect(m.motor.grupo(m.grupoId)?.rede).toEqual({ proxy, saida, placa: null, wifi: null })
     expect(JSON.stringify(m.armazem.listarGrupos())).not.toContain('senha')
     expect(m.redes.aplicadas.map((g) => g.rede.proxy?.host)).toEqual(['p.exemplo'])
     expect(m.paginas.de(a!.id).renovacoes).toBe(1)
@@ -53,13 +53,13 @@ describe('RN-190 a RN-192 · rede e dispositivo dos grupos (núcleo)', () => {
     expect(live.carregamentos.length).toBe(cargas + 1)
     // Tirar o proxy apaga a saída lida (o grupo volta para a internet do PC).
     m.motor.definirRedeGrupo(m.grupoId, null, saida)
-    expect(m.motor.grupo(m.grupoId)?.rede).toEqual({ proxy: null, saida: null })
+    expect(m.motor.grupo(m.grupoId)?.rede).toEqual({ proxy: null, saida: null, placa: null, wifi: null })
     expect(m.motor.definirRedeGrupo('nao-existe', null, null)).toBe(false)
   })
 
-  it('RN-190: a saída lida no teste só é guardada em grupo com proxy', () => {
+  it('RN-190: a saída lida no teste é guardada no grupo', () => {
     const m = montarMotor()
-    expect(m.motor.definirSaidaGrupo(m.grupoId, saida)).toBe(false)
+    expect(m.motor.definirSaidaGrupo('nao-existe', saida)).toBe(false)
     m.motor.definirRedeGrupo(m.grupoId, proxy, null)
     expect(m.motor.definirSaidaGrupo(m.grupoId, saida)).toBe(true)
     expect(m.motor.grupo(m.grupoId)?.rede.saida).toEqual(saida)
@@ -138,6 +138,28 @@ describe('RN-190 a RN-192 · rede e dispositivo dos grupos (núcleo)', () => {
     m.motor.editarConta(a!.id, { livesSemJogo: false })
     expect(m.lives.abertas()).toHaveLength(0)
     expect(m.sistema.acordado).toBe(false)
+  })
+
+  it('RN-193: escolher a placa (e a rede Wi-Fi dela) vale na hora; os grupos que já existiam ficam na rede padrão', () => {
+    const m = montarMotor()
+    const [a] = ligar(m, m.grupoId, 1)
+    expect(m.motor.grupo(m.grupoId)?.rede.placa).toBeNull()
+    m.motor.definirRedeGrupo(m.grupoId, null, null)
+    m.motor.definirSaidaGrupo(m.grupoId, saida)
+    const renovacoes = m.paginas.de(a!.id).renovacoes
+    expect(m.motor.definirPlacaGrupo(m.grupoId, ' Wi-Fi ', 'Celular')).toBe(true)
+    const r = m.motor.grupo(m.grupoId)!.rede
+    expect(r).toMatchObject({ placa: 'Wi-Fi', wifi: 'Celular', saida: null })
+    expect(m.redes.aplicadas.at(-1)?.rede.placa).toBe('Wi-Fi')
+    expect(m.paginas.de(a!.id).renovacoes).toBe(renovacoes + 1)
+    // Mesma placa e rede: a saída lida continua.
+    m.motor.definirSaidaGrupo(m.grupoId, saida)
+    m.motor.definirPlacaGrupo(m.grupoId, 'Wi-Fi', 'Celular')
+    expect(m.motor.grupo(m.grupoId)!.rede.saida).toEqual(saida)
+    // De volta ao padrão do PC: sem rede Wi-Fi presa.
+    m.motor.definirPlacaGrupo(m.grupoId, null, 'Celular')
+    expect(m.motor.grupo(m.grupoId)!.rede).toMatchObject({ placa: null, wifi: null })
+    expect(m.motor.definirPlacaGrupo('nao-existe', null)).toBe(false)
   })
 
   it('RN-190: apagar o grupo fecha a ponte dele', async () => {

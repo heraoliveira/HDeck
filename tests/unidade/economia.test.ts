@@ -42,7 +42,7 @@ const grupo = (politicas = {}) => ({
   ligado: true,
   visao: 'grade' as const,
   layout: layoutGrupoSchema.parse({ politicas }),
-  rede: { proxy: null, saida: null },
+  rede: { proxy: null, saida: null, placa: null, wifi: null },
   dispositivo: '',
 })
 

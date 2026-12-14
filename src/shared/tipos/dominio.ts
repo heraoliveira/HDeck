@@ -105,6 +105,13 @@ export type SaidaRede = z.infer<typeof saidaRedeSchema>
 export const redeGrupoSchema = z.object({
   proxy: proxyGrupoSchema.nullable().default(null),
   saida: saidaRedeSchema.nullable().default(null),
+  /**
+   * RN-193: placa de rede do Windows por onde o grupo sai (nome dela, ex.: "Wi-Fi"); null = a rota padrão
+   * do PC (hoje, o cabo). Os grupos que já existiam ficam em null.
+   */
+  placa: z.string().min(1).max(120).nullable().default(null),
+  /** RN-193: quando a placa é Wi-Fi, a rede (SSID) em que ela tem de estar; noutra, o grupo fica sem internet. */
+  wifi: z.string().min(1).max(64).nullable().default(null),
 })
 
 export const grupoSchema = z.object({

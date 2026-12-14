@@ -1,3 +1,4 @@
+import { promises as dnsP } from 'node:dns'
 import {
   Agent,
   createServer,
@@ -8,12 +9,47 @@ import {
 } from 'node:http'
 import { Agent as AgenteHttps, request as pedidoHttps } from 'node:https'
 import { connect as conectarTcp, isIP, type Socket } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import type { Duplex } from 'node:stream'
 import { connect as conectarTls } from 'node:tls'
 import type { ProxyComSenha } from '@shared/util/proxy.ts'
 
-/** Para onde a ponte manda as conexões: direto para a internet ou pelo proxy do grupo. */
-export type Saida = { modo: 'direta' } | { modo: 'proxy'; proxy: ProxyComSenha }
+/**
+ * Para onde a ponte manda as conexões: direto para a internet ou pelo proxy do grupo. `placa` (RN-193):
+ * nome da placa de rede do Windows por onde tudo sai (ex.: "Wi-Fi"); sem placa, a rota padrão do PC.
+ */
+export type Saida = ({ modo: 'direta' } | { modo: 'proxy'; proxy: ProxyComSenha }) & {
+  placa?: string | null
+  /** RN-193: placa Wi-Fi só vale ligada nesta rede (SSID); noutra rede Wi-Fi, o grupo fica sem internet. */
+  wifi?: string | null
+}
+
+type Conectar = (host: string, porta: number) => Promise<Socket>
+
+/** RN-193: IPv4 atual de uma placa de rede conectada (null = sem rede nela agora). */
+export function enderecoDaPlaca(placa: string): string | null {
+  const a = networkInterfaces()[placa]?.find((x) => x.family === 'IPv4' && !x.internal)
+  // 169.254.x.x = o Windows não conseguiu endereço (placa sem rede de verdade).
+  return a && !a.address.startsWith('169.254.') ? a.address : null
+}
+
+/**
+ * RN-193: resolve o nome pela própria placa (servidores públicos, consultados a partir do IP dela): nem
+ * o DNS sai pela outra rede.
+ */
+const resolvedores = new Map<string, dnsP.Resolver>()
+export async function resolverNaPlaca(host: string, ip: string): Promise<string> {
+  let r = resolvedores.get(ip)
+  if (!r) {
+    r = new dnsP.Resolver({ timeout: 4000, tries: 2 })
+    r.setLocalAddress(ip)
+    r.setServers(['1.1.1.1', '8.8.8.8', '9.9.9.9'])
+    resolvedores.set(ip, r)
+  }
+  const ips = await r.resolve4(host)
+  if (!ips[0]) throw new Error(`não achei ${host}`)
+  return ips[0]
+}
 
 export type ResultadoTeste = { ip: string; pais: string; cidade: string; fuso: string }
 
@@ -34,6 +70,9 @@ const CABECALHOS_PROXY = ['proxy-connection', 'proxy-authorization', 'proxy-auth
 
 /** O alvo (o site) não respondeu ao proxy: não é falha do proxy. */
 class ErroDoAlvo extends Error {}
+
+/** RN-193: a placa de rede do grupo não está conectada (conta como falha da rede do grupo). */
+class ErroDaPlaca extends Error {}
 
 /** Lê bytes do socket até `fim` aparecer (ou até `limite`); o que sobrar volta para o socket. */
 function lerAte(s: Socket, fim: (b: Buffer) => number, limite = 16_384): Promise<Buffer> {
@@ -82,9 +121,9 @@ const fimDoCabecalho = (b: Buffer) => {
 
 const tamanho = (n: number) => (b: Buffer) => (b.length >= n ? n : -1)
 
-function abrirTcp(host: string, porta: number): Promise<Socket> {
+function abrirTcp(host: string, porta: number, localAddress?: string): Promise<Socket> {
   return new Promise((ok, erro) => {
-    const s = conectarTcp({ host, port: porta })
+    const s = conectarTcp(localAddress ? { host, port: porta, localAddress } : { host, port: porta })
     s.setNoDelay(true)
     const t = setTimeout(() => {
       s.destroy()
@@ -103,8 +142,8 @@ function abrirTcp(host: string, porta: number): Promise<Socket> {
 }
 
 /** Túnel por um proxy HTTP (CONNECT). */
-async function tunelHttp(p: ProxyComSenha, host: string, porta: number): Promise<Socket> {
-  const s = await abrirTcp(p.host, p.porta)
+async function tunelHttp(p: ProxyComSenha, host: string, porta: number, conectar: Conectar): Promise<Socket> {
+  const s = await conectar(p.host, p.porta)
   try {
     const alvo = `${isIP(host) === 6 ? `[${host}]` : host}:${porta}`
     let pedido = `CONNECT ${alvo} HTTP/1.1\r\nHost: ${alvo}\r\n`
@@ -125,8 +164,13 @@ async function tunelHttp(p: ProxyComSenha, host: string, porta: number): Promise
 }
 
 /** Túnel por um proxy SOCKS5 (RFC 1928, com usuário e senha da RFC 1929). O nome vai para o proxy resolver. */
-async function tunelSocks5(p: ProxyComSenha, host: string, porta: number): Promise<Socket> {
-  const s = await abrirTcp(p.host, p.porta)
+async function tunelSocks5(
+  p: ProxyComSenha,
+  host: string,
+  porta: number,
+  conectar: Conectar,
+): Promise<Socket> {
+  const s = await conectar(p.host, p.porta)
   const t = setTimeout(() => s.destroy(new Error('o proxy não respondeu')), ESPERA_MS)
   try {
     const comSenha = p.usuario.length > 0 || p.senha.length > 0
@@ -207,9 +251,50 @@ export class PonteProxy {
   porta = 0
 
   constructor(
-    /** Chamado quando o proxy falha 3 vezes seguidas (e de novo quando volta a funcionar). */
+    /** Chamado quando o proxy (ou a placa) falha 3 vezes seguidas (e de novo quando volta a funcionar). */
     private readonly aoMudarSaude: (ok: boolean, erro: string) => void = () => {},
+    private readonly placas: {
+      endereco: (placa: string) => string | null
+      resolver: (host: string, ip: string) => Promise<string>
+      /** SSID atual da placa (undefined = não é Wi-Fi). */
+      ssid: (placa: string) => string | undefined
+    } = { endereco: enderecoDaPlaca, resolver: resolverNaPlaca, ssid: () => undefined },
+    /** Registro das conexões que falharam (só host:porta e o motivo). */
+    private readonly aoFalhar: (alvo: string, erro: string) => void = () => {},
   ) {}
+
+  /**
+   * Como abrir uma conexão TCP pela placa escolhida. Sem placa, pela rota padrão do PC. Com placa, nunca
+   * pela outra: sem endereço na placa, falha.
+   */
+  private conectorDa(placa: string | null | undefined, wifi: string | null | undefined): Conectar {
+    if (!placa) return (h, p) => abrirTcp(h, p)
+    return async (h, p) => {
+      const agora = this.placas.ssid(placa)
+      if (agora !== undefined || wifi) {
+        // Placa Wi-Fi: só na rede escolhida. Noutra (ex.: o roteador de casa) ou desconectada, nada sai.
+        if (!wifi) throw new ErroDaPlaca(`a placa "${placa}" é Wi-Fi e o grupo não tem a rede dela escolhida`)
+        if (agora !== wifi) throw new ErroDaPlaca(`o Wi-Fi "${placa}" não está na rede "${wifi}"`)
+      }
+      const ip = this.placas.endereco(placa)
+      if (!ip) throw new ErroDaPlaca(`a placa de rede "${placa}" não está conectada`)
+      const destino = isIP(h)
+        ? h
+        : await this.placas.resolver(h, ip).catch((e: unknown) => {
+            throw new ErroDaPlaca(`o DNS pela placa "${placa}" falhou: ${String((e as Error).message ?? e)}`)
+          })
+      return abrirTcp(destino, p, ip)
+    }
+  }
+
+  private conectarPela(s: Saida, host: string, porta: number): Promise<Socket> {
+    const c = this.conectorDa(s.placa, s.wifi)
+    return s.modo === 'direta'
+      ? c(host, porta)
+      : s.proxy.tipo === 'socks5'
+        ? tunelSocks5(s.proxy, host, porta, c)
+        : tunelHttp(s.proxy, host, porta, c)
+  }
 
   async iniciar(): Promise<number> {
     if (this.servidor) return this.porta
@@ -240,6 +325,12 @@ export class PonteProxy {
     this.abertas.clear()
   }
 
+  /** RN-193: a rede Wi-Fi mudou: fecha tudo (as conexões novas conferem a rede de novo). */
+  reiniciarConexoes(): void {
+    for (const c of this.abertas) c.destroy()
+    this.abertas.clear()
+  }
+
   get modo(): Saida['modo'] {
     return this.saida.modo
   }
@@ -252,12 +343,7 @@ export class PonteProxy {
   async abrir(host: string, porta: number): Promise<Socket> {
     const s = this.saida
     try {
-      const sock =
-        s.modo === 'direta'
-          ? await abrirTcp(host, porta)
-          : s.proxy.tipo === 'socks5'
-            ? await tunelSocks5(s.proxy, host, porta)
-            : await tunelHttp(s.proxy, host, porta)
+      const sock = await this.conectarPela(s, host, porta)
       if (s !== this.saida) {
         // A saída mudou enquanto conectava: esta conexão é da saída antiga.
         sock.destroy()
@@ -270,7 +356,9 @@ export class PonteProxy {
       process.nextTick(() => sock.resume())
       return sock
     } catch (e) {
-      if (s === this.saida && s.modo === 'proxy' && !(e instanceof ErroDoAlvo)) {
+      this.aoFalhar(`${host}:${porta}`, String((e as Error).message ?? e))
+      const daRede = e instanceof ErroDaPlaca || (s.modo === 'proxy' && !(e instanceof ErroDoAlvo))
+      if (s === this.saida && daRede) {
         this.falhasSeguidas++
         if (this.falhasSeguidas === 3) this.aoMudarSaude(false, String((e as Error).message ?? e))
       }
@@ -363,12 +451,7 @@ export class PonteProxy {
    * saída). Só roda quando a dona testa ou salva o proxy.
    */
   async testar(saida: Saida = this.saida): Promise<ResultadoTeste> {
-    const abrir = async (host: string, porta: number) =>
-      saida.modo === 'direta'
-        ? abrirTcp(host, porta)
-        : saida.proxy.tipo === 'socks5'
-          ? tunelSocks5(saida.proxy, host, porta)
-          : tunelHttp(saida.proxy, host, porta)
+    const abrir = (host: string, porta: number) => this.conectarPela(saida, host, porta)
     const corpo = await new Promise<string>((ok, erro) => {
       const req = pedidoHttps(
         {

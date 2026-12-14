@@ -42,7 +42,7 @@ const grupo = {
   ligado: true,
   visao: 'grade' as const,
   layout: layoutGrupoSchema.parse({}),
-  rede: { proxy: null, saida: null },
+  rede: { proxy: null, saida: null, placa: null, wifi: null },
   dispositivo: '',
 }
 const conta = {

@@ -600,7 +600,7 @@ export class Motor {
       ligado: true,
       visao: 'grade',
       layout: layoutGrupoSchema.parse({}),
-      rede: { proxy: null, saida: null },
+      rede: { proxy: null, saida: null, placa: null, wifi: null },
       // RN-192: cada grupo nasce como um computador diferente.
       dispositivo: this.novaSemente(),
     }
@@ -627,25 +627,49 @@ export class Motor {
   definirRedeGrupo(id: string, proxy: ProxyGrupo | null, saida: SaidaRede | null): boolean {
     const g = this.grupos.find((x) => x.id === id)
     if (!g) return false
-    const novo: Grupo = { ...g, rede: { proxy, saida: proxy ? saida : null } }
-    this.salvarGrupo(novo)
-    this.d.redes?.aplicar(novo)
-    for (const c of contasDoGrupo(this.contas, id)) {
-      this.rt.get(c.id)?.pagina.renovarProcesso()
-      this.controleLives.recarregarDaConta(c.id)
-    }
+    this.trocarRede(g, { ...g.rede, proxy, saida: proxy ? saida : null })
     this.d.log.info('rede do grupo mudou', {
       grupo: id,
       proxy: proxy ? `${proxy.tipo}:${proxy.host}:${proxy.porta}` : 'direta',
     })
-    this.emitirEstado()
     return true
   }
 
-  /** RN-190: guarda a saída lida no teste (IP, lugar e fuso) sem mexer em mais nada. */
+  /**
+   * RN-193: por qual placa de rede do Windows o grupo sai (null = a rota padrão do PC). Vale na hora, como
+   * trocar o proxy: as contas ligadas abrem de novo e as lives recarregam.
+   */
+  definirPlacaGrupo(id: string, placa: string | null, wifi: string | null = null): boolean {
+    const g = this.grupos.find((x) => x.id === id)
+    if (!g) return false
+    const nome = placa?.trim() || null
+    const rede = nome ? wifi || null : null
+    const igual = nome === g.rede.placa && rede === g.rede.wifi
+    // O lugar e o fuso lidos antes eram da outra placa.
+    this.trocarRede(g, { ...g.rede, placa: nome, wifi: rede, saida: igual ? g.rede.saida : null })
+    this.d.log.info('placa de rede do grupo mudou', {
+      grupo: id,
+      placa: nome ?? 'padrão do PC',
+      wifi: rede ?? '',
+    })
+    return true
+  }
+
+  private trocarRede(g: Grupo, rede: Grupo['rede']): void {
+    const novo: Grupo = { ...g, rede }
+    this.salvarGrupo(novo)
+    this.d.redes?.aplicar(novo)
+    for (const c of contasDoGrupo(this.contas, g.id)) {
+      this.rt.get(c.id)?.pagina.renovarProcesso()
+      this.controleLives.recarregarDaConta(c.id)
+    }
+    this.emitirEstado()
+  }
+
+  /** RN-190/RN-193: guarda a saída lida no teste (IP, lugar e fuso) sem mexer em mais nada. */
   definirSaidaGrupo(id: string, saida: SaidaRede): boolean {
     const g = this.grupos.find((x) => x.id === id)
-    if (!g?.rede.proxy) return false
+    if (!g) return false
     this.salvarGrupo({ ...g, rede: { ...g.rede, saida } })
     this.emitirEstado()
     return true

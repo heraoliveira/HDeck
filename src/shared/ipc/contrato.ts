@@ -173,6 +173,10 @@ export const canais = {
   'grupos.proxySalvar': z.object({ id: idSchema, proxy: proxyEntradaSchema }).strict(),
   /** RN-190: tira o proxy (o grupo volta a sair pela internet do PC). */
   'grupos.proxyRemover': comId,
+  /** RN-193: placas de rede do Windows (nome, IPv4 atual, se parece Wi-Fi). */
+  'grupos.placas': vazio,
+  /** RN-193: por qual placa o grupo sai (null = a rota padrão do PC); testa e guarda o IP de saída. */
+  'grupos.placaDefinir': z.object({ id: idSchema, placa: z.string().min(1).max(120).nullable() }).strict(),
   /** RN-192: o "computador" que o grupo mostra aos sites (texto curto). */
   'grupos.dispositivo': comId,
 

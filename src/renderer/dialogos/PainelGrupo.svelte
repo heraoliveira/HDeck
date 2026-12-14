@@ -99,7 +99,7 @@ function trocarPara(f: () => void) {
       </button>
     {/if}
     <button class="pf-item" onclick={() => trocarPara(() => abrirDialogo({ qual: 'redeGrupo', id }))}>
-      <Icone nome="escudo" /><span>{t('pg.rede')}<small>{g.rede.proxy ? descreverProxy(g.rede.proxy) : t('pg.redeDireta')}</small></span>
+      <Icone nome="escudo" /><span>{t('pg.rede')}<small>{g.rede.proxy ? descreverProxy(g.rede.proxy) : g.rede.placa ? t('pg.redePlaca', { placa: g.rede.placa }) : t('pg.redeDireta')}</small></span>
     </button>
     <div class="pf-sep"></div>
     <div class="pf-linha"><Icone nome="folha" />{t('pg.foraDaTela')}</div>
