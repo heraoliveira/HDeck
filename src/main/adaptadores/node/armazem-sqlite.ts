@@ -85,6 +85,16 @@ export const MIGRACOES: Migracao[] = [
     sobe: `ALTER TABLE contas ADD COLUMN sorteio_auto INTEGER NOT NULL DEFAULT 0;`,
     desce: `ALTER TABLE contas DROP COLUMN sorteio_auto;`,
   },
+  {
+    // RN-190/RN-192: rede (proxy, sem a senha) e semente do dispositivo de cada grupo; os grupos que já
+    // existem ganham um dispositivo próprio e ficam sem proxy.
+    sobe: `
+      ALTER TABLE grupos ADD COLUMN rede_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE grupos ADD COLUMN dispositivo TEXT NOT NULL DEFAULT '';
+      UPDATE grupos SET dispositivo = lower(hex(randomblob(16))) WHERE dispositivo = '';
+    `,
+    desce: `ALTER TABLE grupos DROP COLUMN dispositivo; ALTER TABLE grupos DROP COLUMN rede_json;`,
+  },
 ]
 
 const n = (b: boolean) => (b ? 1 : 0)
@@ -172,6 +182,8 @@ export class ArmazemSqlite implements Armazem {
       ligado: number
       visao: string
       layout_json: string
+      rede_json: string
+      dispositivo: string
     }
     return (this.db.prepare('SELECT * FROM grupos ORDER BY ordem').all() as L[])
       .map((r) =>
@@ -183,6 +195,8 @@ export class ArmazemSqlite implements Armazem {
           ligado: r.ligado === 1,
           visao: r.visao,
           layout: JSON.parse(r.layout_json),
+          rede: lerJson(r.rede_json),
+          dispositivo: r.dispositivo,
         }),
       )
       .filter((r) => r.success)
@@ -191,11 +205,23 @@ export class ArmazemSqlite implements Armazem {
   salvarGrupo(g: Grupo): void {
     this.db
       .prepare(
-        `INSERT INTO grupos (id, nome, cor, ordem, ligado, visao, layout_json) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO grupos (id, nome, cor, ordem, ligado, visao, layout_json, rede_json, dispositivo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, cor=excluded.cor, ordem=excluded.ordem,
-         ligado=excluded.ligado, visao=excluded.visao, layout_json=excluded.layout_json`,
+         ligado=excluded.ligado, visao=excluded.visao, layout_json=excluded.layout_json,
+         rede_json=excluded.rede_json, dispositivo=excluded.dispositivo`,
       )
-      .run(g.id, g.nome, g.cor, g.ordem, n(g.ligado), g.visao, JSON.stringify(g.layout))
+      .run(
+        g.id,
+        g.nome,
+        g.cor,
+        g.ordem,
+        n(g.ligado),
+        g.visao,
+        JSON.stringify(g.layout),
+        JSON.stringify(g.rede),
+        g.dispositivo,
+      )
   }
   apagarGrupo(id: string): void {
     this.db.prepare('DELETE FROM grupos WHERE id = ?').run(id)

@@ -29,11 +29,12 @@
 ## 1. Princípios
 
 - **RN-001** O HDeck não joga pelo usuário: não clica, não digita, não usa macro, não resolve captcha ou verificação humana, não envia formulários. As únicas exceções são o botão de resgatar bônus das lives da Twitch (RN-090) e o sorteio automático das lives (RN-103): o clique no cartão do sorteio no jogo, o botão "Seguir" do canal do sorteio (quando a conta ainda não segue) e a mensagem "!sorteio" no chat da live, só nas contas com a opção ligada. (D/R; alterada D 2026-12-03 e 2026-12-04)
-- **RN-002** O HDeck não usa proxy nem VPN; todas as contas e lives saem pelo IP do usuário. Ele não se faz passar por outro navegador, com uma única exceção: o login do Google numa janela do Electron (RN-154). Identidade apresentada às páginas:
+- **RN-002** O HDeck não usa VPN. **Proxy só por grupo** (RN-190): sem proxy no grupo, as contas e lives dele saem pelo IP do usuário; com proxy, só pelo proxy (RN-191). Ele não se faz passar por outro navegador, com uma única exceção: o login do Google numa janela do Electron (RN-154). Identidade apresentada às páginas:
   - **contas** (motor WebView2): o Microsoft Edge comum da mesma versão (user agent com `Edg/`), sem a marca "Microsoft Edge WebView2" nas client hints;
-  - **lives e janelas do Electron**: o Chrome da mesma versão, sem os tokens `Electron/…` e `HDeck/…` no user agent. (R; alterada D 2026-11-27; detalhada P 2026-12-03)
+  - **lives e janelas do Electron**: o Chrome da mesma versão, sem os tokens `Electron/…` e `HDeck/…` no user agent.
+  - Em cima disso, cada grupo é um **computador diferente** (RN-192): muda o que identifica o aparelho, nunca a versão do navegador. (R; alterada D 2026-11-27; detalhada P 2026-12-03; alterada D 2026-12-14)
 - **RN-003** O HDeck não tem anúncios, telemetria, analytics nem conta online. (D)
-- **RN-004** O HDeck só se conecta a: sites dos jogos abertos, Twitch/Kick com live ligada, Discord/Telegram se configurados, e o servidor de atualização. (P)
+- **RN-004** O HDeck só se conecta a: sites dos jogos abertos, Twitch/Kick com live ligada, Discord/Telegram se configurados, o servidor de atualização e, só quando a dona testa ou salva o proxy de um grupo, o `ipinfo.io` **pelo próprio proxy** (para mostrar o IP, o lugar e o fuso de saída, RN-190). (P; alterada D 2026-12-14)
 - **RN-005** O HDeck não bloqueia nem altera anúncios ou conteúdo dos sites dos jogos e das lives. (P)
 - **RN-006** Toda frase da interface é pt-BR simples e direta. (D)
 - **RN-007** Todos os painéis, menus, diálogos e o HUD seguem a estilização do app (tema do HFinance, tokens de `estilos/tokens.css`); nada de menu nativo do sistema dentro do app (a bandeja do Windows é a exceção). Clicar ou passar o mouse num controle da interface devolve o teclado que ficou na página de uma conta: nenhum campo deixa de aceitar texto e nenhum botão pede dois cliques. (D, 2026-11-27)
@@ -66,6 +67,12 @@
 - **RN-037** Cada grupo tem um endereço padrão: a conta nova do grupo começa nele, e o usuário pode trocar. Adicionar conta não pede para escolher jogo; o jogo sai do endereço. (D, 2026-11-27)
 - **RN-038** Arrastar (ou mover) uma conta para outro grupo pede confirmação. (D, 2026-11-27)
 
+### 3.1 Rede e dispositivo de cada grupo
+
+- **RN-190** **Proxy por grupo** (sem proxy em todos os grupos, também nos que já existiam): no `⋯` do grupo → *Rede e dispositivo*. Tipos: SOCKS5 (o proxy resolve os nomes) e HTTP, com usuário e senha opcionais. Dá para colar como o vendedor entrega (`host:porta`, `host:porta:usuário:senha`, `usuário:senha@host:porta`, `socks5://…`, `http://…`) e os campos se preenchem. A senha fica guardada só pela proteção do Windows (funciona com o cofre trancado), nunca aparece de novo na tela, no registro, no estado da interface nem no backup; em branco ao editar = mantém a guardada. **Testar** abre uma conexão pelo proxy até o `ipinfo.io` e mostra o IP, o lugar e o fuso de saída; **Salvar** testa antes e guarda o lugar e o fuso (salva mesmo se o teste falhar, avisando que as contas ficam sem internet até o proxy responder). Pôr, trocar ou tirar o proxy vale na hora: as conexões abertas pelo caminho antigo fecham, as contas ligadas do grupo abrem de novo num processo novo (o login fica) e as lives delas recarregam. (D, 2026-12-14)
+- **RN-191** **Nada do grupo sai fora do proxy.** Com proxy no grupo, **toda** conexão das contas dele sai pelo proxy, sem exceção e sem opção para desligar: as páginas do jogo, os pop-ups e logins (Google, Discord, Twitch, Kick), as lives (página oculta, painel da janela de lives, "Mostrar", login), o estado público do canal (RN-096) e o ping do jogo (RN-130). Como: cada grupo tem uma ponte própria (um proxy local em 127.0.0.1) e um navegador próprio que só conhece essa ponte; o navegador não resolve nomes sozinho (nenhuma consulta de DNS pela rede do PC), não usa QUIC (UDP), não deixa o WebRTC abrir UDP fora do proxy, e nem localhost sai direto. Sem proxy, o grupo usa a mesma ponte, saindo pela internet do PC. Se o proxy não responde, a conexão falha (a página mostra erro de rede e o HDeck segue as regras de queda); **nunca** cai para a internet do PC. Proxy que falha 3 vezes seguidas vira aviso "Proxy do grupo sem resposta" (uma vez até ele voltar); site que não respondeu ao proxy não conta. Sem a ponte do grupo pronta, a conta e as lives dela não abrem (tentam de novo em 5 s). Conta que muda de grupo fecha no navegador do grupo antigo e abre no do grupo novo; se o perfil dela foi aberto nesta execução noutro grupo e não dá para mudar de pasta agora, ela **não abre** até o HDeck reiniciar (nunca abre na rede do grupo antigo). Fora do grupo: o HDeck em si (atualização, Discord, Telegram) não usa proxy, porque não fala com os jogos nem com as contas. (D, 2026-12-14)
+- **RN-192** **Cada grupo é um computador diferente** (automático, sem opção): cada grupo nasce com uma semente própria e se apresenta aos sites, sempre do mesmo jeito, como um PC com Windows 10 ou 11 (versão nas client hints), um número de núcleos (4, 6, 8, 12 ou 16), uma memória (4 ou 8 GB), e um ruído mínimo e fixo no que o site lê de volta de um desenho (canvas, WebGL) e de um áudio processado — o que a pessoa vê e ouve não muda, e leituras de menos de 64 pixels (um jogo que lê o pixel do clique) não são tocadas. Com proxy, o relógio das páginas fica no fuso da saída do proxy. Cada grupo também tem o próprio navegador (pasta, cookies, cache e chave de cifra próprios). A versão do navegador nunca muda (o Cloudflare recusa navegador que mente a versão), e nada é mexido nas páginas de verificação do Cloudflare nem no login do Google. Vale nas contas, nos pop-ups e logins delas e nas lives. Os grupos que já existiam ganham um computador próprio na atualização; as contas deles mudam de pasta sozinhas na próxima vez que abrem (o login fica). Continuam iguais em todos os grupos, porque são do PC de verdade (ADR 0017): a resolução da tela, as fontes instaladas e a assinatura de conexão (TLS) do Edge. (D, 2026-12-14)
+
 ## 4. Visões e divisão de tela
 
 - **RN-040** Visões: Grade, Principal + miniaturas, Foco (abas) e Painel. (R)
@@ -82,7 +89,7 @@
 - **RN-052** Com o **Modo econômico** ligado (ligado), toda conta visível que não é a ativa aparece como foto atualizada a cada N s (5 s; opções 1, 2, 5, 10, 30 s) e continua farmando normalmente. Com "Economizar", ela só desenha na hora da foto (RN-051). A foto mostra a tela inteira da conta, reduzida e na proporção certa (a página é desenhada no tamanho do espaço grande da janela), em todas as divisões. (R; alterada D 2026-11-28)
 - **RN-053** Clicar numa conta em foto a põe ao vivo e a torna ativa. Opcional: voltar a ser foto após X sem mexer (desligado; 30 s, 1 min, 5 min). (R/P)
 - **RN-054** Fotos não são capturadas para contas cujo espaço não está na tela. (P)
-- **RN-055** Com contas ligadas, o PC é impedido de dormir (ligado); a tela pode apagar. (P)
+- **RN-055** Com contas ligadas **ou lives abertas** (as de contas desligadas, com a RN-102, também), o PC é impedido de dormir (ligado); a tela pode apagar. (P; alterada D 2026-12-14)
 - **RN-056** Otimização programada (cada item desligado por padrão, global ou por grupo):
   - recarregar contas a cada 2, 4, 6, 12 ou 24 h;
   - recarregar a conta cuja memória passar de 1; 1,5; 2 ou 3 GB;
@@ -174,7 +181,7 @@ Transições:
 
 ## 11. Ping
 
-- **RN-130** Para cada jogo com conta ligada, o app mede a cada 5 min (1–30) o tempo de resposta do site, mostra no Painel (atual, média 1 h, gráfico 24 h) e avisa acima de 1.000 ms ou com 3 erros seguidos. (P)
+- **RN-130** Para cada jogo com conta ligada, o app mede a cada 5 min (1–30) o tempo de resposta do site, mostra no Painel (atual, média 1 h, gráfico 24 h) e avisa acima de 1.000 ms ou com 3 erros seguidos. O ping sai pela rede do grupo da primeira conta ligada do jogo (RN-191): com proxy, pelo proxy. (P; alterada D 2026-12-14)
 
 ## 12. Logins salvos (cofre)
 
@@ -229,7 +236,8 @@ Transições:
 - [ ] MEDICOES.md atualizado se a mudança mexe em desempenho.
 
 ## Histórico
-- 2026-12-06 · v20 · pedido da dona (Aurelion não entrou nos sorteios de Eograde e EnfermeiroDeUBS): RN-103 alterada (sorteio novo do mesmo canal logo depois do anterior é reconhecido pela confirmação perdida ou pela contagem regressiva do cartão; página da live que não responde em 30 s não prende o sorteio).
+
+- 2026-12-14 · v21 · pedido da dona: RN-190 (proxy por grupo), RN-191 (nada do grupo sai fora do proxy) e RN-192 (cada grupo é um computador diferente) novas, seção 3.1; RN-002, RN-004 e RN-130 alteradas para caber nelas; RN-055 alterada (live aberta de conta desligada também impede o PC de dormir: com só lives abertas o PC podia dormir e as lives paravam). ADR 0017.- 2026-12-06 · v20 · pedido da dona (Aurelion não entrou nos sorteios de Eograde e EnfermeiroDeUBS): RN-103 alterada (sorteio novo do mesmo canal logo depois do anterior é reconhecido pela confirmação perdida ou pela contagem regressiva do cartão; página da live que não responde em 30 s não prende o sorteio).
 - 2026-12-06 · v19 · pedido da dona (live do gratis150ml encerrada há horas seguia ativa): RN-096 alterada (leitura da página com limite de 20 s; a live tocando confere o estado público do canal a cada 5 min e, offline duas vezes seguidas, recarrega a página para a leitura normal decidir) e tabela 7.1; RN-045 detalhada (conta ou live que abre ou fecha atualiza o consumo sem esperar o próximo ciclo).
 - 2026-12-05 · v18 · auditoria de desempenho pedida pela dona: RN-103 alterada (procura sorteios novos na hora e depois a cada 5 min, não mais a cada 20 s; cancelamento na hora; limitação dos sorteios de menos de 5 min); RN-045 detalhada (2 s com o Painel aberto, 5 s fora dele); RN-182 nova (estado só quando muda, medição no ritmo da tela, relógio do painel direito).
 - 2026-12-04 · v17 · RN-103 corrigida: o "!sorteio" vai exato (na Kick saía "!sorteio!sorteio"), o nome do canal sai da frase do cartão e o link da Kick mantém o "_".

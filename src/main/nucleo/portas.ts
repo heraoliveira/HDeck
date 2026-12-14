@@ -148,7 +148,7 @@ export interface FabricaLives {
    * RN-096: o estado público do canal (página pública da Twitch, API pública da Kick), sem login e sem a
    * página da live; null = não deu para saber.
    */
-  estadoDoCanal?(plataforma: PlataformaLive, canal: string): Promise<EstadoCanal>
+  estadoDoCanal?(plataforma: PlataformaLive, canal: string, contaId: string): Promise<EstadoCanal>
 }
 
 export type LinhaMetrica = { contaId: string; minuto: number; ramMb: number; cpuPct: number; estado: string }
@@ -200,7 +200,8 @@ export type RespostaHttp = { status: number; esperarSeg: number | null }
 
 export interface ClienteHttp {
   postar(p: PedidoHttp): Promise<RespostaHttp>
-  medir(url: string): Promise<{ ms: number | null; status: number }>
+  /** RN-130/RN-191: `rota` = grupo cuja rede leva o pedido (o mesmo proxy das contas dele); null = direto. */
+  medir(url: string, rota?: string | null): Promise<{ ms: number | null; status: number }>
 }
 
 export interface Rede {

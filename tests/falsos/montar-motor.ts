@@ -1,6 +1,6 @@
 import { Motor } from '../../src/main/nucleo/motor.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
-import type { Jogo } from '../../src/shared/tipos/dominio.ts'
+import type { Grupo, Jogo } from '../../src/shared/tipos/dominio.ts'
 import { ArmazemMemoria, ConfigMemoria } from './armazem.ts'
 import {
   CofreFalso,
@@ -50,6 +50,8 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
   const devolvidas: string[] = []
   let seq = 0
   const segredos = { discord: null as string | null, telegram: null as string | null }
+  /** RN-190: o que o núcleo pediu às pontes de rede dos grupos. */
+  const redes = { aplicadas: [] as Grupo[], removidas: [] as string[] }
   const motor = new Motor({
     relogio,
     armazem,
@@ -71,6 +73,7 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
     versao: { app: 'teste', electron: '0', dados: 'memoria' },
     emitir: (evento, dados) => eventos.push({ evento, dados }),
     janelas: { soltar: (id) => soltas.push(id), devolver: (id) => devolvidas.push(id) },
+    redes: { aplicar: (g) => redes.aplicadas.push(g), remover: (id) => redes.removidas.push(id) },
   })
   motor.iniciar()
   const grupoId = motor.listarGrupos()[0]!.id
@@ -100,6 +103,7 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
     soltas,
     devolvidas,
     segredos,
+    redes,
     grupoId,
     novaConta,
   }

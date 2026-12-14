@@ -4,15 +4,22 @@ using Microsoft.Web.WebView2.Core;
 namespace HDeck.Motor;
 
 /// <summary>
-/// RN-020: aceleração por hardware por conta. No WebView2 a GPU é do navegador inteiro (não de uma
-/// página), então existem dois navegadores, cada um na sua pasta:
-/// - o padrão (a pasta de sempre), sem GPU: a página desenha pelo processador e não há processo de GPU;
-/// - o acelerado (pasta irmã, "-Aceleracao"), com GPU, criado só quando alguma conta pede.
-/// O perfil da conta (cookies, armazenamento, login) mora numa das duas pastas. Quando a dona troca a
-/// opção, a pasta do perfil muda de lugar na próxima vez que a conta abre, desde que o perfil não tenha
-/// sido aberto nesta execução (o navegador pode estar segurando os arquivos). Senão vale ao reiniciar.
-/// Os cookies são cifrados com a chave do "Local State" de cada pasta: as duas pastas usam a mesma
-/// chave, senão o perfil não muda de lugar (o login seria perdido).
+/// RN-192 e RN-020: os navegadores (ambientes WebView2) das contas. **Cada grupo é um navegador à parte**,
+/// na sua própria pasta (<c>WebView2-g-&lt;grupo&gt;</c>), com os argumentos de rede dele (RN-191: o proxy
+/// do grupo, sem DNS local, sem QUIC, WebRTC só pelo proxy). Dentro do grupo, a aceleração por hardware
+/// (RN-020) é outro navegador, na pasta irmã "-Aceleracao" (a GPU é do navegador inteiro, não de uma página).
+///
+/// O perfil da conta (cookies, armazenamento, login) mora numa dessas pastas. Quando a conta precisa abrir
+/// noutra (mudou de grupo, mudou a aceleração, ou ainda está nas pastas antigas <c>WebView2</c> e
+/// <c>WebView2-Aceleracao</c>, de antes dos grupos terem navegador próprio), a pasta do perfil muda de
+/// lugar, desde que o perfil não tenha sido aberto nesta execução (o navegador pode estar segurando os
+/// arquivos). Se não der para mudar agora:
+/// - aceleração dentro do mesmo grupo: abre onde está e muda ao reiniciar (a rede é a mesma);
+/// - outro grupo: **não abre** (RN-191: a conta nunca roda na rede de outro grupo); vale ao reiniciar.
+///
+/// Os cookies são cifrados com a chave do "Local State" de cada pasta: todas as pastas usam a mesma chave
+/// (copiada antes de o navegador da pasta abrir pela primeira vez), senão o perfil não muda de lugar.
+/// As pastas antigas nunca abrem um navegador: elas só servem de origem para mudar os perfis de lugar.
 /// </summary>
 sealed class Ambientes
 {
@@ -20,142 +27,187 @@ sealed class Ambientes
     private const string SemGpu = "--disable-gpu";
 
     private readonly Motor motor;
-    private string pasta = "";
-    private string pastaGpu = "";
-    private string argumentos = "";
-    private CoreWebView2Environment? padrao;
-    private CoreWebView2Environment? gpu;
-    private Task<CoreWebView2Environment>? criandoGpu;
-    /// <summary>Perfis abertos nesta execução em cada navegador (não podem mudar de pasta agora).</summary>
-    private readonly HashSet<string> usadosPadrao = new();
-    private readonly HashSet<string> usadosGpu = new();
+    private string raiz = "";
+    private string argumentosBase = "";
+    private JsonNode? chaveBase;
+    private readonly SemaphoreSlim trava = new(1, 1);
+    /// <summary>Navegadores abertos, pela pasta.</summary>
+    private readonly Dictionary<string, CoreWebView2Environment> abertos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> argumentosDe = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>"pasta|perfil" dos perfis abertos nesta execução (não podem mudar de pasta agora).</summary>
+    private readonly HashSet<string> usados = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Onde cada perfil aberto está (pop-ups e logins usam o mesmo navegador da conta).</summary>
     private readonly Dictionary<string, CoreWebView2Environment> ondeAberto = new();
 
     public Ambientes(Motor motor) => this.motor = motor;
 
-    public CoreWebView2Environment Padrao => padrao ?? throw new InvalidOperationException("motor não iniciado");
-
     /// <summary>Os navegadores que existem agora (métricas, processos, saída).</summary>
-    public IEnumerable<CoreWebView2Environment> Todos()
-    {
-        if (padrao != null) yield return padrao;
-        if (gpu != null) yield return gpu;
-    }
+    public IEnumerable<CoreWebView2Environment> Todos() => abertos.Values.ToList();
 
     public event Action<CoreWebView2Environment, CoreWebView2BrowserProcessExitedEventArgs>? NavegadorSaiu;
 
-    public async Task<CoreWebView2Environment> Iniciar(string pastaContas, string args)
+    /// <param name="pastaContas">A pasta antiga das contas (…\WebView2); as dos grupos ficam ao lado dela.</param>
+    /// <returns>A versão do WebView2 instalado (nenhum navegador abre aqui).</returns>
+    public string Iniciar(string pastaContas, string args)
     {
-        pasta = pastaContas;
-        pastaGpu = pastaContas.TrimEnd('\\', '/') + "-Aceleracao";
-        argumentos = args;
-        // O padrão ainda não abriu: se só a pasta acelerada tem a chave dos cookies, ele passa a usar a mesma.
-        if (ChaveDe(pasta) == null && ChaveDe(pastaGpu) is JsonNode chave) GravarChave(pasta, chave);
-        padrao = await Criar(pasta, $"{args} {SemGpu}");
-        return padrao;
+        raiz = Path.GetDirectoryName(pastaContas.TrimEnd('\\', '/')) ?? pastaContas;
+        argumentosBase = args;
+        // A chave dos cookies que vale para todas as pastas: a das pastas antigas, se existir; senão a de
+        // qualquer grupo que já abriu.
+        chaveBase = Raizes().OrderBy(p => EhAntiga(p) ? 0 : 1).Select(ChaveDe).FirstOrDefault(c => c != null);
+        return CoreWebView2Environment.GetAvailableBrowserVersionString(null);
     }
 
-    private async Task<CoreWebView2Environment> Criar(string p, string args)
+    private bool EhAntiga(string pasta)
     {
-        var op = new CoreWebView2EnvironmentOptions(args)
-        {
-            AreBrowserExtensionsEnabled = false,
-            IsCustomCrashReportingEnabled = true,
-            EnableTrackingPrevention = true,
-        };
-        var e = await CoreWebView2Environment.CreateAsync(null, p, op);
-        e.BrowserProcessExited += (_, a) => NavegadorSaiu?.Invoke(e, a);
-        return e;
+        var n = Path.GetFileName(pasta.TrimEnd('\\', '/'));
+        return n.Equals("WebView2", StringComparison.OrdinalIgnoreCase) || n.Equals("WebView2-Aceleracao", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Task<CoreWebView2Environment> Gpu()
+    /// <summary>Todas as pastas de navegador das contas que existem no disco.</summary>
+    private IEnumerable<string> Raizes()
     {
-        if (gpu != null) return Task.FromResult(gpu);
-        return criandoGpu ??= CriarGpu();
+        if (!Directory.Exists(raiz)) return [];
+        return Directory.GetDirectories(raiz, "WebView2*").Where(p => Directory.Exists(Path.Combine(p, Subpasta)));
     }
 
-    private async Task<CoreWebView2Environment> CriarGpu()
-    {
-        try
-        {
-            // Mesma chave dos cookies nas duas pastas: só copia antes de o navegador acelerado abrir.
-            if (ChaveDe(pastaGpu) == null && ChaveDe(pasta) is JsonNode chave) GravarChave(pastaGpu, chave);
-            gpu = await Criar(pastaGpu, argumentos);
-            return gpu;
-        }
-        finally
-        {
-            criandoGpu = null;
-        }
-    }
+    public string PastaDo(string chave, bool comGpu) =>
+        Path.Combine(raiz, $"WebView2-{chave}" + (comGpu ? "-Aceleracao" : ""));
 
-    private static string PastaDoPerfil(string raiz, string perfil) => Path.Combine(raiz, Subpasta, "WV2Profile_" + perfil);
+    private static string PastaDoPerfil(string pasta, string perfil) => Path.Combine(pasta, Subpasta, "WV2Profile_" + perfil);
 
-    private bool Existe(bool comGpu, string perfil) => Directory.Exists(PastaDoPerfil(comGpu ? pastaGpu : pasta, perfil));
+    private static bool Existe(string pasta, string perfil) => Directory.Exists(PastaDoPerfil(pasta, perfil));
 
     /// <summary>
-    /// O navegador em que a conta abre agora. Muda a pasta do perfil quando a escolha da dona mudou e
-    /// isso é seguro; senão abre onde o perfil está. Devolve também se ficou com aceleração.
+    /// O navegador em que o perfil abre agora: o do grupo (<paramref name="chave"/>), com ou sem GPU.
+    /// Muda a pasta do perfil quando preciso e seguro. Devolve também se ficou com aceleração.
     /// </summary>
-    public async Task<(CoreWebView2Environment env, bool comGpu)> ParaConta(string perfil, bool querGpu)
+    public async Task<(CoreWebView2Environment env, bool comGpu)> ParaPerfil(string perfil, bool querGpu, string chave, string argsRede)
     {
+        if (string.IsNullOrWhiteSpace(chave) || string.IsNullOrWhiteSpace(argsRede))
+            throw new InvalidOperationException("a rede do grupo não está pronta"); // RN-191: sem rede do grupo, não abre
+        var destino = PastaDo(chave, querGpu);
         var comGpu = querGpu;
-        if (!Existe(querGpu, perfil) && Existe(!querGpu, perfil) && !Mover(perfil, !querGpu, querGpu))
+        string pasta = destino;
+        if (!Existe(destino, perfil))
         {
-            comGpu = !querGpu;
-            motor.Log("aviso", $"a aceleração de {perfil} muda quando o HDeck reiniciar");
+            var origem = Raizes().FirstOrDefault(p => !p.Equals(destino, StringComparison.OrdinalIgnoreCase) && Existe(p, perfil));
+            if (origem != null && !Mover(perfil, origem, destino))
+            {
+                var irma = PastaDo(chave, !querGpu);
+                if (origem.Equals(irma, StringComparison.OrdinalIgnoreCase))
+                {
+                    pasta = irma;
+                    comGpu = !querGpu;
+                    motor.Log("aviso", $"a aceleração de {perfil} muda quando o HDeck reiniciar");
+                }
+                else
+                {
+                    motor.Log("aviso", $"{perfil} mudou de grupo e só abre na rede do grupo novo depois de reiniciar o HDeck");
+                    throw new InvalidOperationException("a conta mudou de grupo: ela abre na rede do grupo novo depois que o HDeck reiniciar");
+                }
+            }
         }
-        var env = comGpu ? await Gpu() : Padrao;
-        Marcar(perfil, env, comGpu);
+        var env = await Env(pasta, $"{argumentosBase} {argsRede}{(comGpu ? "" : " " + SemGpu)}");
+        ondeAberto[perfil] = env;
+        usados.Add(pasta + "|" + perfil);
         return (env, comGpu);
     }
 
-    /// <summary>Navegador de um perfil que não é de conta aberta agora (apagar sessão, login das lives).</summary>
-    public async Task<CoreWebView2Environment> OndeEsta(string perfil)
-    {
-        if (ondeAberto.TryGetValue(perfil, out var aberto)) return aberto;
-        var comGpu = Existe(true, perfil) && !Existe(false, perfil);
-        var env = comGpu ? await Gpu() : Padrao;
-        Marcar(perfil, env, comGpu);
-        return env;
-    }
-
     /// <summary>Pop-ups e janelas de login de um perfil abrem no navegador dele.</summary>
-    public CoreWebView2Environment DoPerfil(string perfil) =>
-        ondeAberto.TryGetValue(perfil, out var e) ? e : Padrao;
+    public CoreWebView2Environment? DoPerfil(string perfil) => ondeAberto.TryGetValue(perfil, out var e) ? e : null;
 
-    private void Marcar(string perfil, CoreWebView2Environment env, bool comGpu)
+    /// <summary>RN-015: onde o perfil está agora e, se o navegador da pasta estiver aberto, ele.</summary>
+    public (string? pasta, CoreWebView2Environment? env) Localizar(string perfil)
     {
-        ondeAberto[perfil] = env;
-        (comGpu ? usadosGpu : usadosPadrao).Add(perfil);
+        if (ondeAberto.TryGetValue(perfil, out var aberto))
+        {
+            var p = abertos.FirstOrDefault(kv => kv.Value == aberto).Key;
+            return (p, aberto);
+        }
+        var pasta = Raizes().FirstOrDefault(p => Existe(p, perfil));
+        return (pasta, pasta != null && abertos.TryGetValue(pasta, out var e) ? e : null);
     }
 
-    private bool Mover(string perfil, bool deGpu, bool paraGpu)
+    public static string CaminhoDoPerfil(string pasta, string perfil) => PastaDoPerfil(pasta, perfil);
+
+    private async Task<CoreWebView2Environment> Env(string pasta, string args)
     {
-        if ((deGpu ? usadosGpu : usadosPadrao).Contains(perfil)) return false;
-        var origem = deGpu ? pastaGpu : pasta;
-        var destino = paraGpu ? pastaGpu : pasta;
+        await trava.WaitAsync();
+        try
+        {
+            if (abertos.TryGetValue(pasta, out var e))
+            {
+                if (argumentosDe.TryGetValue(pasta, out var antes) && antes != args)
+                    motor.Log("aviso", "a rede de um grupo mudou de porta com o navegador aberto; vale quando ele reabrir");
+                return e;
+            }
+            var chave = ChaveDe(pasta);
+            if (chave == null && chaveBase != null) GravarChave(pasta, chaveBase);
+            var op = new CoreWebView2EnvironmentOptions(args)
+            {
+                AreBrowserExtensionsEnabled = false,
+                IsCustomCrashReportingEnabled = true,
+                EnableTrackingPrevention = true,
+            };
+            var novo = await CoreWebView2Environment.CreateAsync(null, pasta, op);
+            novo.BrowserProcessExited += (_, a) =>
+            {
+                // O navegador saiu: a pasta fica livre (o motor reabre se precisar).
+                abertos.Remove(pasta);
+                argumentosDe.Remove(pasta);
+                foreach (var k in ondeAberto.Where(kv => kv.Value == novo).Select(kv => kv.Key).ToList()) ondeAberto.Remove(k);
+                NavegadorSaiu?.Invoke(novo, a);
+            };
+            abertos[pasta] = novo;
+            argumentosDe[pasta] = args;
+            if (chaveBase == null) await EsperarChave(pasta);
+            return novo;
+        }
+        finally
+        {
+            trava.Release();
+        }
+    }
+
+    /// <summary>Primeiro navegador de uma instalação nova: espera ele criar a chave dos cookies, que vira a de todos.</summary>
+    private async Task EsperarChave(string pasta)
+    {
+        for (var i = 0; i < 50 && chaveBase == null; i++)
+        {
+            chaveBase = ChaveDe(pasta);
+            if (chaveBase == null) await Task.Delay(100);
+        }
+    }
+
+    private bool Mover(string perfil, string origem, string destino)
+    {
+        if (usados.Contains(origem + "|" + perfil)) return false;
         var chave = ChaveDe(origem);
         var chaveDestino = ChaveDe(destino);
-        if (chave == null) return false;
-        if (chaveDestino == null)
+        if (chave == null)
+        {
+            // Pasta sem chave (ex.: sessão restaurada de um backup): nenhum navegador consegue ler os cookies
+            // cifrados de lá mesmo; o perfil só muda de lugar.
+        }
+        else if (chaveDestino == null)
         {
             // Só dá para gravar a chave numa pasta cujo navegador ainda não abriu.
-            if (paraGpu ? gpu != null : padrao != null) return false;
+            if (abertos.ContainsKey(destino)) return false;
             GravarChave(destino, chave);
         }
         else if (chaveDestino.ToJsonString() != chave.ToJsonString())
         {
-            motor.Log("aviso", $"{perfil} não mudou de pasta: as chaves dos cookies são diferentes");
-            return false;
+            // Não deveria acontecer (todas as pastas recebem a mesma chave). Abrir na pasta antiga seria abrir
+            // noutra rede (RN-191): o perfil muda mesmo assim, e o site pode pedir login de novo.
+            motor.Log("aviso", $"{perfil} mudou de pasta com chave de cookies diferente: o jogo pode pedir login de novo");
         }
         try
         {
             Directory.CreateDirectory(Path.Combine(destino, Subpasta));
             // Mesmo disco: mover é renomear (instantâneo e sem cópia parcial).
             Directory.Move(PastaDoPerfil(origem, perfil), PastaDoPerfil(destino, perfil));
-            motor.Log("info", $"{perfil} passou para o navegador {(paraGpu ? "com" : "sem")} aceleração");
+            motor.Log("info", $"{perfil} mudou de pasta: {Path.GetFileName(origem)} → {Path.GetFileName(destino)}");
             return true;
         }
         catch (Exception e)

@@ -42,6 +42,8 @@ const grupo = {
   ligado: true,
   visao: 'grade' as const,
   layout: layoutGrupoSchema.parse({}),
+  rede: { proxy: null, saida: null },
+  dispositivo: '',
 }
 const conta = {
   id: 'c1',
@@ -69,7 +71,7 @@ describe('armazém SQLite', () => {
     const arq = join(pasta(), 'hdeck.db')
     const a = new ArmazemSqlite(arq)
     expect(a.modoJournal()).toBe('wal')
-    expect(a.versao()).toBe(7)
+    expect(a.versao()).toBe(8)
     a.salvarJogo(jogoFalso)
     a.salvarGrupo(grupo)
     a.salvarConta(conta)

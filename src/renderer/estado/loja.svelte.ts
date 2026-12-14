@@ -7,7 +7,7 @@ export type DialogoAberto =
   | { qual: 'configuracoes'; secao?: string | undefined; busca?: string | undefined }
   | { qual: 'adicionarConta'; grupoId?: string | undefined }
   | { qual: 'editarConta' | 'apagarConta' | 'lives' | 'cofre'; id: string }
-  | { qual: 'editarGrupo' | 'apagarGrupo'; id: string }
+  | { qual: 'editarGrupo' | 'apagarGrupo' | 'redeGrupo'; id: string }
   | { qual: 'novoGrupo' }
   | { qual: 'paleta' }
   | { qual: 'avisos' }

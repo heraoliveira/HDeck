@@ -86,11 +86,14 @@ describe('geral', () => {
     )
   })
 
-  it('RN-002 nenhum proxy nem troca de user agent por conta', () => {
-    const codigo = arquivos('src')
-      .map((a) => readFileSync(a, 'utf8'))
-      .join('\n')
-    expect(codigo).not.toMatch(/setProxy|proxy-server|--proxy/)
+  it('RN-002/RN-191 proxy só pela rede do grupo e nenhuma troca de user agent por conta', () => {
+    const lidos = arquivos('src').map((a) => [a.replace(/\\/g, '/'), readFileSync(a, 'utf8')] as const)
+    const codigo = lidos.map(([, c]) => c).join('\n')
+    // O proxy só é posto pela ponte do grupo: no navegador das contas (argumentos) e nas sessões das lives.
+    const comProxy = lidos
+      .filter(([, c]) => /setProxy\(|--proxy-server/.test(c))
+      .map(([a]) => a.replace(/^.*?src\//, ''))
+    expect(comProxy.sort()).toEqual(['main/adaptadores/electron/rede-lives.ts', 'main/nucleo/rede/proxy.ts'])
     expect(codigo.match(/setUserAgent\(/g)?.length).toBe(3) // limpar o UA da sessão + login do Google (RN-154)
   })
 })

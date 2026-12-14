@@ -1,0 +1,63 @@
+# ADR 0017 · Rede (proxy) e dispositivo por grupo
+
+**Data:** 2026-12-14 · **Estado:** aceita (pedido da dona) · **Altera** a regra inegociável 3 do prompt-mestre ("sem proxy, VPN ou disfarce de navegador") e as ADR 0002/0014 na parte da rede das contas
+
+## Pedido
+1. Cada grupo pode ter um proxy, e **todas** as contas do grupo só conectam por ele, sem nenhuma possibilidade de sair fora.
+2. Sem escolha da dona: cada grupo é identificado como um dispositivo diferente ("cada grupo um computador diferente"), além do proxy.
+
+## Decisão
+
+### Um navegador por grupo
+O WebView2 só aceita proxy por **ambiente** (processo do navegador, pasta de dados), não por perfil nem por página. Então cada grupo passa a ter o próprio ambiente, numa pasta própria: `%APPDATA%\HDeck\WebView2-g-<grupo>` (e `…-Aceleracao` para as contas com aceleração por hardware, RN-020). Isso também separa o que é do navegador inteiro e não da conta: o "Local State", os caches de GPU e de shaders, os processos de rede e de GPU. Custo: um processo de navegador e um de rede a mais por grupo ligado (algumas dezenas de MB cada; ver `docs/MEDICOES.md` quando a bancada rodar).
+
+Os perfis das contas mudam de pasta sozinhos na primeira vez que abrem (as pastas antigas `WebView2` e `WebView2-Aceleracao` nunca mais abrem um navegador; servem só de origem). O mesmo mecanismo da ADR 0014 (mover a pasta do perfil quando o perfil não foi aberto nesta execução, com a mesma chave dos cookies em todas as pastas) vale para mudar de grupo. Se não der para mover agora (a conta mudou de grupo depois de abrir nesta execução), a conta **não abre** até reiniciar: abrir onde está seria abrir na rede do grupo antigo.
+
+### Uma ponte de rede por grupo (`adaptadores/node/ponte-proxy.ts`)
+O Chromium não manda usuário e senha para proxy SOCKS5, e proxy HTTP com senha no WebView2 pede a senha página a página. Por isso o navegador do grupo não fala com o proxy: fala com uma **ponte** (um proxy HTTP local, `127.0.0.1:<porta aleatória>`) no processo principal do HDeck, e a ponte fala com o proxy do grupo (CONNECT com `Proxy-Authorization` para HTTP; RFC 1928/1929 para SOCKS5, mandando o **nome** do site para o proxy resolver).
+
+- A ponte **nunca** conecta direto quando o grupo tem proxy: falhou o proxy, a conexão falha (502 para o navegador).
+- Trocar o proxy troca só a saída da ponte e fecha as conexões abertas; a porta da ponte não muda durante a execução, então o navegador do grupo não precisa reabrir.
+- Grupo sem proxy usa a mesma ponte, saindo direto. Assim pôr e tirar o proxy nunca reinicia o navegador do grupo.
+- Erro "o site não respondeu ao proxy" (SOCKS5 código ≠ 0, HTTP 5xx) não conta como falha do proxy; 3 falhas do proxy seguidas viram o aviso "Proxy do grupo sem resposta" (RN-191).
+
+Achado na implementação: `createConnection` nas opções de `http.request` é **ignorado** quando há agente, e `agent: false` cria um agente padrão, que conecta direto. O teste de integração pegou isso (o pedido saía direto com o proxy desligado). A ponte troca a conexão no próprio agente.
+
+### Argumentos do navegador do grupo (`nucleo/rede/proxy.ts`)
+- `--proxy-server=http://127.0.0.1:<porta>` e `--proxy-bypass-list=<-loopback>`: tudo, até localhost, vai para a ponte.
+- `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"`: o navegador não consegue resolver nome nenhum sozinho. Com proxy não precisa (quem resolve é a ponte/proxy); se algum caminho tentasse sair direto, nem o DNS sairia.
+- `--disable-quic`: QUIC é UDP e não passa por proxy.
+- `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`: WebRTC sem UDP fora do proxy (não revela o IP do PC nem o da rede local).
+
+### Lives e o resto que fala com a internet em nome de uma conta
+- Sessões das lives (`persist:live-<conta>`): `session.setProxy` para a ponte do grupo da conta antes de qualquer carga (página oculta, painel, "Mostrar", login do Electron) e `setWebRTCIPHandlingPolicy('disable_non_proxied_udp')` em cada página.
+- Estado público do canal (RN-096) e ping do jogo (RN-130): sessões só em memória apontadas para a ponte do grupo.
+- O HDeck em si (atualização, Discord, Telegram) não usa proxy: não fala com os jogos nem com as contas.
+
+### Dispositivo do grupo (`nucleo/rede/dispositivo.ts`)
+Uma semente de 32 hex por grupo (sorteada ao criar; os grupos que já existiam ganham uma na migração) gera sempre o mesmo "computador":
+- client hints: versão do Windows (10 = `10.0.0`; 11 = `14.0.0`, `15.0.0` ou `19.0.0`). A **versão do navegador nunca muda**: mentir a versão é fácil de pegar, e foi o que fez o Cloudflare recusar o Electron (ADR 0014);
+- `navigator.hardwareConcurrency` (4, 6, 8, 12 ou 16; pelo CDP `Emulation.setHardwareConcurrencyOverride` e na página) e `navigator.deviceMemory` (4 ou 8);
+- ruído mínimo e fixo por grupo no que o site **lê de volta**: `getImageData`, `toDataURL`/`toBlob` (numa cópia: o canvas da página não muda), `readPixels`, `AudioBuffer.getChannelData`/`copyFromChannel`, `AnalyserNode.getFloatFrequencyData`. Leituras de menos de 64 pixels não são tocadas (jogo que identifica o clique pela cor do pixel). As funções trocadas mantêm `toString`, `name` e `length` das nativas;
+- fuso horário da saída do proxy (`Emulation.setTimezoneOverride`), lido no teste do proxy (ipinfo.io pelo próprio proxy). Sem proxy, o fuso do PC.
+
+O script roda no mundo da página, no começo de cada documento e nos iframes (`AddScriptToExecuteOnDocumentCreatedAsync`; nas lives, `Page.addScriptToEvaluateOnNewDocument` pelo depurador do Electron, que agora fica preso à página — a captura das playlists, ADR 0015, para de soltar o depurador e só desliga o `Fetch`). Isso muda a ADR 0014 ("nada é injetado no mundo da página"): é a única exceção, e ela não roda em `challenges.cloudflare.com` nem no login do Google.
+
+## Consequências
+- Todo o tráfego das contas e das lives passa pelo processo principal do HDeck (a ponte). Copiar bytes entre sockets no Node é barato (sem cópia em JavaScript, só `pipe`), mas um trabalho síncrono longo no processo principal atrasaria a rede das contas; se a bancada mostrar isso, a ponte vai para um `utilityProcess` sem mudar mais nada.
+- Um navegador por grupo ligado (mais memória, ver acima). Grupo desligado não tem navegador aberto.
+- A senha do proxy não entra no backup (só DPAPI, como o webhook do Discord): ao restaurar noutro PC, o grupo fica sem rede até a dona digitar a senha de novo — nunca sai sem o proxy.
+
+## O que continua igual em todos os grupos (limites conhecidos)
+São do PC de verdade, e mudá-los exigiria um navegador modificado:
+- resolução e escala da tela (as páginas medem a janela; mentir a tela quebra o layout dos jogos);
+- fontes instaladas;
+- assinatura da conexão TLS/HTTP2 do Edge (é a mesma de todo Edge da mesma versão, então não identifica o PC);
+- valores dentro de workers (núcleos e memória nos workers são os reais; nenhum jogo do catálogo compara);
+- a placa de vídeo nos grupos com aceleração por hardware (o nome do renderizador WebGL não é trocado; o ruído na leitura dos pixels continua).
+
+## Provas
+- `tests/integracao/ponte-proxy.test.ts`: SOCKS5 e HTTP com senha, nome resolvido pelo proxy, proxy fora do ar ou senha errada = 502 e **nenhuma** conexão chega ao site, aviso de queda e de volta, troca de proxy fecha os túneis, o teste do proxy vai pelo proxy.
+- `tests/unidade/rede.test.ts`: leitura dos formatos de proxy, argumentos do navegador, distribuição e estabilidade dos dispositivos, o script num "navegador" mínimo (valores trocados, ruído fixo, 1 pixel intocado, funções com cara de nativas, nada mexido no Cloudflare e no Google).
+- `tests/unidade/rede-grupos.test.ts`: núcleo (semente por grupo, proxy aplicado e contas reabertas, conta que muda de grupo fecha e reabre, ping e estado do canal pela rede do grupo).
+- No Windows, a conferir pela dona (`docs/TESTE-MANUAL.md`): o IP mostrado pelo teste, `https://browserleaks.com/ip` e `/webrtc` numa conta do grupo com proxy, e o login do Cloudflare/Google continuando a passar.

@@ -1,6 +1,9 @@
 import type { WebContents } from 'electron'
 import type { Log } from '../../nucleo/portas.ts'
 
+/** Páginas em que o depurador fica preso (o dispositivo do grupo, RN-192): a captura não o solta. */
+export const depuradorFixo = new WeakSet<WebContents>()
+
 /** Playlists de mídia já vistas (sem a query): seguem direto, sem ler o corpo. */
 const MAX_MIDIAS = 64
 
@@ -52,8 +55,11 @@ export class CapturaPlaylist {
       return
     }
     this.ligada = true
-    d.on('message', this.mensagem)
-    d.once('detach', this.soltou)
+    if (!this.ouvindo) {
+      this.ouvindo = true
+      d.on('message', this.mensagem)
+      d.once('detach', this.soltou)
+    }
     void this.preparar(undefined)
   }
 
@@ -62,6 +68,24 @@ export class CapturaPlaylist {
     this.ligada = false
     if (this.wc.isDestroyed()) return
     const d = this.wc.debugger
+    if (depuradorFixo.has(this.wc)) {
+      // RN-192: o depurador também segura o dispositivo do grupo nesta página: em vez de soltar, para só a
+      // captura. Continua ouvindo para deixar seguir (sem mexer) qualquer resposta que ainda chegue presa,
+      // e solta os workers, que levam a captura deles junto.
+      void d.sendCommand('Fetch.disable').catch(() => {})
+      void d
+        .sendCommand('Target.setAutoAttach', {
+          autoAttach: false,
+          waitForDebuggerOnStart: false,
+          flatten: true,
+        })
+        .catch(() => {})
+      for (const sessionId of this.sessoes)
+        void d.sendCommand('Target.detachFromTarget', { sessionId }).catch(() => {})
+      this.sessoes.clear()
+      return
+    }
+    this.ouvindo = false
     d.removeListener('message', this.mensagem)
     d.removeListener('detach', this.soltou)
     try {
@@ -72,8 +96,14 @@ export class CapturaPlaylist {
     }
   }
 
+  /** Sessões dos workers presas à captura (soltas ao desligar quando o depurador fica). */
+  private readonly sessoes = new Set<string>()
+  private ouvindo = false
+
   private readonly soltou = () => {
     this.ligada = false
+    this.ouvindo = false
+    this.sessoes.clear()
     if (!this.wc.isDestroyed()) this.wc.debugger.removeListener('message', this.mensagem)
   }
 
@@ -98,11 +128,20 @@ export class CapturaPlaylist {
   }
 
   private readonly mensagem = (_e: unknown, metodo: string, p: Mensagem, sessao?: string) => {
-    if (!this.ligada) return
     // A página principal chega com sessão vazia, e o Electron recusa comandos com sessão vazia.
     const sessionId = sessao || undefined
+    if (!this.ligada) {
+      // Desligada com o depurador preso (RN-192): resposta presa segue como veio.
+      if (metodo === 'Fetch.requestPaused' && p.requestId) void this.seguir(p.requestId, sessionId)
+      return
+    }
     if (metodo === 'Target.attachedToTarget' && p.sessionId) {
+      this.sessoes.add(p.sessionId)
       void this.preparar(p.sessionId)
+      return
+    }
+    if (metodo === 'Target.detachedFromTarget' && p.sessionId) {
+      this.sessoes.delete(p.sessionId)
       return
     }
     if (metodo === 'Fetch.requestPaused' && p.requestId) void this.resposta(p, p.requestId, sessionId)

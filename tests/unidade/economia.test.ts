@@ -42,6 +42,8 @@ const grupo = (politicas = {}) => ({
   ligado: true,
   visao: 'grade' as const,
   layout: layoutGrupoSchema.parse({ politicas }),
+  rede: { proxy: null, saida: null },
+  dispositivo: '',
 })
 
 describe('economia', () => {

@@ -73,6 +73,40 @@ export const layoutGrupoSchema = z.object({
 })
 export type LayoutGrupo = z.infer<typeof layoutGrupoSchema>
 
+/** RN-190: tipo do proxy do grupo (SOCKS5 resolve os nomes do lado do proxy, como o socks5h). */
+export const tipoProxySchema = z.enum(['http', 'socks5'])
+export type TipoProxy = z.infer<typeof tipoProxySchema>
+
+/** RN-190: proxy do grupo. A senha não fica aqui: mora protegida pelo Windows (DPAPI), à parte. */
+export const proxyGrupoSchema = z.object({
+  tipo: tipoProxySchema,
+  host: z
+    .string()
+    .min(1)
+    .max(253)
+    .regex(/^[A-Za-z0-9.\-:[\]_]+$/),
+  porta: z.number().int().min(1).max(65535),
+  usuario: z.string().max(255).default(''),
+  /** Existe senha guardada para este proxy. */
+  temSenha: z.boolean().default(false),
+})
+export type ProxyGrupo = z.infer<typeof proxyGrupoSchema>
+
+/** RN-190: por onde o grupo sai para a internet, lido no último teste (IP, lugar e fuso). */
+export const saidaRedeSchema = z.object({
+  ip: z.string().max(64),
+  pais: z.string().max(80).default(''),
+  cidade: z.string().max(120).default(''),
+  fuso: z.string().max(64).default(''),
+  em: z.number().int(),
+})
+export type SaidaRede = z.infer<typeof saidaRedeSchema>
+
+export const redeGrupoSchema = z.object({
+  proxy: proxyGrupoSchema.nullable().default(null),
+  saida: saidaRedeSchema.nullable().default(null),
+})
+
 export const grupoSchema = z.object({
   id: idSchema,
   nome: z.string().min(1).max(60),
@@ -81,6 +115,13 @@ export const grupoSchema = z.object({
   ligado: z.boolean(),
   visao: visaoSchema,
   layout: layoutGrupoSchema,
+  /** RN-190/RN-191: rede do grupo (proxy ou direta). */
+  rede: redeGrupoSchema.prefault({}),
+  /** RN-192: semente do dispositivo do grupo (32 hex); vazia = ainda não gerada. */
+  dispositivo: z
+    .string()
+    .regex(/^([0-9a-f]{32})?$/)
+    .default(''),
 })
 export type Grupo = z.infer<typeof grupoSchema>
 
@@ -171,6 +212,8 @@ export const tiposAviso = [
   'limite_contas',
   // Ping lento ou com erro (antes saía como "site fora").
   'ping',
+  // RN-191: o proxy de um grupo não responde (as contas dele ficam sem internet, nunca saem por fora).
+  'proxy',
 ] as const
 export type TipoAviso = (typeof tiposAviso)[number]
 

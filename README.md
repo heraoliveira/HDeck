@@ -19,6 +19,7 @@ Para desinstalar: Configurações do Windows → Aplicativos → HDeck. O desins
 - **Modo econômico** (folha na barra de título): só a conta em que você clicou fica ao vivo; as outras aparecem como foto e continuam farmando. Clique na foto para jogar.
 - **Conta em janela própria:** `⋯` da conta → *Abrir em janela própria* (ótimo para outro monitor). Fechar a janela devolve a conta.
 - **Painel:** estado, tempo online, quedas, recargas, RAM e CPU de cada conta, gráficos de 24 h e 30 dias, ping dos jogos e ações em lote (Ctrl/Shift + clique para escolher contas).
+- **Rede e dispositivo do grupo:** `⋯` do grupo → *Rede e dispositivo*. Com um proxy (SOCKS5 ou HTTP, com usuário e senha), tudo das contas do grupo sai só por ele; se ele cair, as contas ficam sem internet (nunca saem pela do PC). Cada grupo também aparece para os sites como um computador diferente (ADR 0017).
 - **Lives:** `⋯` da conta → *Lives*. A live abre na sessão da conta, sem som e sem aparecer. "Entrar na Twitch/Kick desta conta" abre o login uma vez.
 - **Logins salvos:** `⋯` da conta → *Logins salvos*. "Preencher login" só preenche; você clica em Entrar.
 - **Avisos:** notificação do Windows, som, selo, Discord e Telegram, em Configurações → Avisos. Textos vigiados avisam quando uma palavra aparece na tela de uma conta.
@@ -46,7 +47,7 @@ Os atalhos valem também com o foco dentro de uma conta.
 `%APPDATA%\HDeck\`:
 - `config.json` — configurações (com cópia `config.json.bak`)
 - `hdeck.db` — grupos, contas, avisos, histórico e cofre (cifrado)
-- `WebView2\EBWebView\WV2Profile_conta-<id>\` — cookies e logins de cada conta (perfil do Edge WebView2)
+- `WebView2-g-<grupo>\EBWebView\WV2Profile_conta-<id>\` — cookies e logins de cada conta (perfil do Edge WebView2), no navegador do grupo dela (as pastas antigas `WebView2` e `WebView2-Aceleracao` esvaziam conforme as contas abrem)
 - `logs\` — registros, sem senhas nem endereços com parâmetros
 
 ### Backup

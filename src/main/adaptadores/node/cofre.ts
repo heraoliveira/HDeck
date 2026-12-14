@@ -33,6 +33,13 @@ const seletoresSchema = z.object({ usuario: z.string().max(200), senha: z.string
 export type ErroCofre = 'senha' | 'trancado' | 'sem_protecao'
 
 /**
+ * Segredos só com a proteção do Windows (DPAPI), para funcionarem com o cofre trancado: o webhook do
+ * Discord, o token do Telegram (RN-114) e a senha do proxy de cada grupo (RN-190: o grupo não pode ficar
+ * sem rede, nem sair sem o proxy, porque o cofre está trancado).
+ */
+export type Segredo = 'discord' | 'telegram' | `proxy:${string}`
+
+/**
  * Cofre de logins (Seção 10, RN-140, RN-141).
  * - Cada segredo: AES-256-GCM com a chave de dados.
  * - Chave de dados: protegida pelo Windows (DPAPI) e, com senha mestra, também por uma chave scrypt.
@@ -166,14 +173,14 @@ export class Cofre implements CofreLogins {
     this.armazem.apagarCofre(contaId)
   }
 
-  // ---- segredos dos avisos (RN-114) ----
-  definirSegredo(canal: 'discord' | 'telegram', valor: string): void {
+  // ---- segredos dos avisos (RN-114) e senhas dos proxies dos grupos (RN-190) ----
+  definirSegredo(canal: Segredo, valor: string): void {
     const chave = `segredo:${canal}`
     if (!valor) this.armazem.gravarMeta(chave, null)
     else this.armazem.gravarMeta(chave, this.sistema.proteger(Buffer.from(valor, 'utf8')))
   }
 
-  segredo(canal: 'discord' | 'telegram'): string | null {
+  segredo(canal: Segredo): string | null {
     const b = this.armazem.lerMeta(`segredo:${canal}`)
     if (!b) return null
     try {

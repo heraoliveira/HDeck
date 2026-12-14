@@ -2,6 +2,10 @@
 
 ## Próxima versão
 
+- **Proxy por grupo** (no `⋯` do grupo → *Rede e dispositivo*): SOCKS5 ou HTTP, com usuário e senha; dá para colar o proxy como o vendedor entrega. Com proxy, tudo das contas do grupo sai só por ele — jogo, pop-ups, logins, lives, ping e consulta do canal — e, se o proxy cair, as contas ficam sem internet em vez de sair pela internet do PC (sem DNS, QUIC ou WebRTC por fora). O teste mostra o IP, o lugar e o fuso de saída. Aviso novo quando o proxy de um grupo não responde.
+- **Cada grupo é um computador diferente** (automático): navegador próprio por grupo (pasta, cookies e cache próprios) e uma identidade própria para os sites — versão do Windows, núcleos do processador, memória, um ruído fixo no desenho (canvas/WebGL) e no áudio, e o relógio no fuso do proxy. A versão do Edge continua a real, e nada muda nas páginas do Cloudflare e do login do Google. Na primeira vez que cada conta abre depois da atualização, a pasta dela muda de lugar sozinha (o login fica).
+- Lives com o jogo desligado: o PC podia dormir quando só as lives estavam abertas (o HDeck só impedia com algum jogo ligado), e aí as lives paravam de contar. Agora live aberta também mantém o PC acordado.
+
 - Desempenho: a interface só é redesenhada quando algo muda (antes recebia o estado inteiro do app a cada 5 s, mesmo parada e sem contas); a medição de RAM e CPU do motor segue o ritmo da tela (2 s com o Painel aberto, 5 s fora dele) em vez de rodar a cada 2 s sempre; o painel direito não acorda mais a cada segundo depois do primeiro minuto.
 - Sorteio automático das lives: procura sorteios novos na hora em que a opção é ligada (ou a conta abre) e depois a cada 5 min, em vez de a cada 20 s. Depois que um sorteio é encontrado, o acompanhamento segue a cada 15 s como antes. Desligar a opção no meio para na hora: nada mais é enviado, a live volta ao que era e não fica nada agendado. Um sorteio que dure menos de 5 min pode passar sem participação.
 - Bancada de desempenho nova (`pnpm bancada`, só no Windows): mede CPU, memória, GPU e memória de vídeo por processo nos cenários sem contas, uma conta, sorteios, aceleração por hardware e interface.

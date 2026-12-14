@@ -20,6 +20,8 @@ const grupos = [
     ligado: false,
     visao: 'grade' as const,
     layout: layoutGrupoSchema.parse({}),
+    rede: { proxy: null, saida: null },
+    dispositivo: '',
   },
   {
     id: 'g2',
@@ -29,6 +31,8 @@ const grupos = [
     ligado: false,
     visao: 'grade' as const,
     layout: layoutGrupoSchema.parse({}),
+    rede: { proxy: null, saida: null },
+    dispositivo: '',
   },
 ]
 const jogos = [jogoFalso, ...catalogoDeJogos()]
