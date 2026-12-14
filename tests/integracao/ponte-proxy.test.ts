@@ -290,6 +290,92 @@ describe('RN-190/RN-191 · ponte de rede do grupo', () => {
     await expect(p.testar({ modo: 'proxy', proxy: { ...proxy, porta: 1 } })).rejects.toThrow()
   })
 
+  /** Ponte com placas falsas: "Wi-Fi" tem 127.0.0.1 e está na rede `ssid`; "Cabo" sem endereço. */
+  async function ponteComPlacas(estado: { ssid: string | undefined; ip: string | null }) {
+    const resolvidos: string[] = []
+    const p = new PonteProxy(undefined, {
+      endereco: (placa) => (placa === 'Wi-Fi' ? estado.ip : null),
+      resolver: async (host, ip) => {
+        resolvidos.push(`${host}@${ip}`)
+        return '127.0.0.1'
+      },
+      ssid: (placa) => (placa === 'Wi-Fi' ? estado.ssid : undefined),
+    })
+    await p.iniciar()
+    fechar.push(() => p.parar())
+    return { p, resolvidos }
+  }
+
+  it('RN-193: com placa escolhida, sai só por ela (DNS também); sem endereço nela, nada sai', async () => {
+    const s = await site()
+    const estado = { ssid: 'Celular' as string | undefined, ip: '127.0.0.1' as string | null }
+    const { p, resolvidos } = await ponteComPlacas(estado)
+    p.definirSaida({ modo: 'direta', placa: 'Wi-Fi', wifi: 'Celular' })
+    expect(await viaConnect(p.porta, 'jogo.exemplo', s.porta)).toEqual({
+      status: 200,
+      corpo: `oi de ${s.porta}`,
+    })
+    expect(resolvidos).toEqual(['jogo.exemplo@127.0.0.1'])
+    // A placa caiu: tudo falha, nada sai pela outra rede.
+    estado.ip = null
+    expect((await viaConnect(p.porta, 'jogo.exemplo', s.porta)).status).toBe(502)
+    expect((await viaHttp(p.porta, `http://127.0.0.1:${s.porta}/`)).status).toBe(502)
+    // Placa sem endereço nenhum.
+    p.definirSaida({ modo: 'direta', placa: 'Cabo' })
+    expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(502)
+    expect(s.conexoes).toBe(1)
+  })
+
+  it('RN-193: Wi-Fi preso à rede do celular: em outra rede Wi-Fi ou sem rede escolhida, nada sai', async () => {
+    const s = await site()
+    const estado = { ssid: 'Casa' as string | undefined, ip: '127.0.0.1' as string | null }
+    const saude: boolean[] = []
+    const { p } = await ponteComPlacas(estado)
+    ;(p as unknown as { aoMudarSaude: (ok: boolean) => void }).aoMudarSaude = (ok) => saude.push(ok)
+    p.definirSaida({ modo: 'direta', placa: 'Wi-Fi', wifi: 'Celular' })
+    for (let i = 0; i < 3; i++) expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(502)
+    expect(saude).toEqual([false])
+    p.definirSaida({ modo: 'direta', placa: 'Wi-Fi', wifi: null })
+    expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(502)
+    expect(s.conexoes).toBe(0)
+    // De volta na rede do celular.
+    estado.ssid = 'Celular'
+    p.definirSaida({ modo: 'direta', placa: 'Wi-Fi', wifi: 'Celular' })
+    expect((await viaConnect(p.porta, '127.0.0.1', s.porta)).status).toBe(200)
+  })
+
+  it('RN-193: o proxy também é alcançado pela placa escolhida', async () => {
+    const s = await site()
+    const px = await socks5()
+    const estado = { ssid: undefined as string | undefined, ip: '127.0.0.1' as string | null }
+    const { p } = await ponteComPlacas(estado)
+    const proxy = { tipo: 'socks5' as const, host: '127.0.0.1', porta: px.porta, usuario: '', senha: '' }
+    p.definirSaida({ modo: 'proxy', proxy, placa: 'Wi-Fi' })
+    expect((await viaConnect(p.porta, 'localhost', s.porta)).status).toBe(200)
+    estado.ip = null
+    expect((await viaConnect(p.porta, 'localhost', s.porta)).status).toBe(502)
+    expect(px.usos).toBe(1)
+  })
+
+  it('RN-193: rede Wi-Fi mudou: as conexões abertas fecham', async () => {
+    const s = await site()
+    const p = await ponte()
+    const fechou = await new Promise<boolean>((ok) => {
+      const req = request({
+        host: '127.0.0.1',
+        port: p.porta,
+        method: 'CONNECT',
+        path: `127.0.0.1:${s.porta}`,
+      })
+      req.on('connect', (_r, sock) => {
+        sock.on('close', () => ok(true))
+        p.reiniciarConexoes()
+      })
+      req.end()
+    })
+    expect(fechou).toBe(true)
+  })
+
   it('RN-190: lê o alvo do CONNECT, com IPv6', () => {
     expect(lerAlvo('jogo.com:443')).toEqual({ host: 'jogo.com', porta: 443 })
     expect(lerAlvo('[2001:db8::1]:8443')).toEqual({ host: '2001:db8::1', porta: 8443 })

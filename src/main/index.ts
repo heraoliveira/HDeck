@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type Config, configPadrao } from '@shared/config/esquema.ts'
@@ -51,6 +52,7 @@ import { ConfigArquivo } from './adaptadores/node/config-arquivo.ts'
 import { ClienteHttpFetch } from './adaptadores/node/http.ts'
 import { criarLog } from './adaptadores/node/log.ts'
 import { RedesDosGrupos } from './adaptadores/node/redes.ts'
+import { VigiaWifi } from './adaptadores/node/wifi.ts'
 import { Atualizador } from './adaptadores/updater.ts'
 import { ClienteMotor } from './adaptadores/webview2/cliente-motor.ts'
 import { apagarParticoesAntigas, FabricaPaginasWebView2 } from './adaptadores/webview2/pagina-webview2.ts'
@@ -284,8 +286,11 @@ async function iniciar(): Promise<void> {
   })
 
   // ---------- Rede e dispositivo de cada grupo (RN-190 a RN-192, ADR 0017) ----------
+  // RN-193: em que rede Wi-Fi cada placa está (grupo preso a um Wi-Fi só sai por ele, nessa rede).
+  const vigiaWifi = new VigiaWifi()
   const redes = new RedesDosGrupos({
     log,
+    ssid: (placa) => vigiaWifi.ssidDe(placa),
     senha: (grupoId) => cofre.segredo(`proxy:${grupoId}`),
     aoMudarSaude: (grupoId, funcionando, erro) => motor?.avisoProxy(grupoId, funcionando, erro),
   })
@@ -303,8 +308,8 @@ async function iniciar(): Promise<void> {
       d = { perfil, script: scriptDispositivo(perfil) }
       scripts.set(g.dispositivo, d)
     }
-    // O relógio acompanha o lugar de saída do proxy; sem proxy, o do PC.
-    const fuso = g.rede.proxy ? (g.rede.saida?.fuso ?? '') : ''
+    // O relógio acompanha o lugar de saída do proxy ou da placa escolhida (RN-193); sem os dois, o do PC.
+    const fuso = g.rede.proxy || g.rede.placa ? (g.rede.saida?.fuso ?? '') : ''
     return { grupoId: g.id, porta, fuso, ...d }
   }
   function redeNoMotor(contaId: string) {
@@ -611,6 +616,7 @@ async function iniciar(): Promise<void> {
     saindo = true
     m.encerrar()
     await cliente.encerrar()
+    vigiaWifi.parar()
     await redes.pararTodas()
     bandeja.destruir()
     armazem.fechar()
@@ -812,6 +818,39 @@ async function iniciar(): Promise<void> {
     'grupos.proxyRemover': (e) => {
       cofre.definirSegredo(`proxy:${e.id}`, '')
       return m.definirRedeGrupo(e.id, null, null)
+    },
+    'grupos.placas': () =>
+      Object.entries(networkInterfaces())
+        .map(([nome, ends]) => {
+          const v4 = ends?.find((x) => x.family === 'IPv4' && !x.internal)
+          const ssid = vigiaWifi.ssidDe(nome)
+          return {
+            nome,
+            ip: v4 && !v4.address.startsWith('169.254.') ? v4.address : null,
+            wifi: ssid !== undefined || /wi-?fi|wireless|wlan/i.test(nome),
+            ssid: ssid || null,
+          }
+        })
+        .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome)),
+    'grupos.placaDefinir': async (e) => {
+      // RN-193: placa Wi-Fi fica presa à rede em que está agora; desconectada, não dá para escolher.
+      await vigiaWifi.atualizar()
+      const ssid = e.placa ? vigiaWifi.ssidDe(e.placa) : undefined
+      if (e.placa && ssid === '') return { ok: false, erro: 'wifiDesconectado' }
+      if (!m.definirPlacaGrupo(e.id, e.placa, ssid ?? null)) return { ok: false, erro: 'grupo' }
+      const g = m.grupo(e.id)
+      if (g) await redes.garantir(g).catch(() => {})
+      // Lê o IP, o lugar e o fuso de saída pela placa (RN-192: o relógio acompanha a rede).
+      try {
+        const saida = {
+          ...(await redes.testar(e.id, null, g?.rede.proxy ? undefined : e.placa)),
+          em: Date.now(),
+        }
+        if (g?.rede.proxy || e.placa) m.definirSaidaGrupo(e.id, saida)
+        return { ok: true, saida }
+      } catch (err) {
+        return { ok: true, saida: null, detalhe: String((err as Error).message ?? err) }
+      }
     },
     'grupos.dispositivo': (e) => {
       const g = m.grupo(e.id)
@@ -1120,6 +1159,8 @@ async function iniciar(): Promise<void> {
   ouvirEnergia(() => m.aoAcordar())
   principal.on('move', () => fabrica.janelaMoveu())
   // RN-191: a ponte de cada grupo abre antes de qualquer conta: nenhuma conta abre sem a rede do grupo.
+  // RN-193: as redes Wi-Fi são lidas antes, para um grupo preso a um Wi-Fi não começar sem saber onde está.
+  await vigiaWifi.iniciar(() => redes.redeWifiMudou())
   await Promise.all(
     armazem
       .listarGrupos()

@@ -43,6 +43,15 @@ Uma semente de 32 hex por grupo (sorteada ao criar; os grupos que já existiam g
 
 O script roda no mundo da página, no começo de cada documento e nos iframes (`AddScriptToExecuteOnDocumentCreatedAsync`; nas lives, `Page.addScriptToEvaluateOnNewDocument` pelo depurador do Electron, que agora fica preso à página — a captura das playlists, ADR 0015, para de soltar o depurador e só desliga o `Fetch`). Isso muda a ADR 0014 ("nada é injetado no mundo da página"): é a única exceção, e ela não roda em `challenges.cloudflare.com` nem no login do Google.
 
+## Placa de rede por grupo (RN-193, mesmo dia)
+Pedido da dona: um grupo sai pelo Wi-Fi ligado ao roteador do celular (4G) com o PC no cabo, e **nunca** pela rede do PC.
+- A ponte prende cada conexão de saída ao IPv4 da placa escolhida (`localAddress`). No Windows (modelo de host forte no envio, o padrão desde o Vista), um pacote com o endereço de uma placa só sai por ela: sem rota nela, a conexão falha — não muda de placa.
+- O DNS também sai pela placa: `dns.Resolver` com `setLocalAddress` no IP dela, consultando 1.1.1.1, 8.8.8.8 e 9.9.9.9 (o navegador do grupo não resolve nomes sozinho, RN-191).
+- Sem endereço na placa (desligada, celular sem roteador, endereço 169.254.x.x) = erro, nunca a rota padrão.
+- Wi-Fi pode reconectar sozinho noutra rede conhecida (o roteador de casa, que é a rede do PC). Por isso a placa Wi-Fi fica presa ao SSID em que estava quando foi escolhida: o HDeck lê `netsh wlan show interfaces` a cada 5 s; noutra rede, nada sai, e qualquer troca de rede fecha as conexões abertas pela placa.
+- Só IPv4 (o endereço IPv6 da placa não é usado; destino só com IPv6 falha).
+- Para o Wi-Fi ficar ligado junto com o cabo, o Windows não pode desconectá-lo sozinho (política "Minimizar o número de conexões simultâneas"); ver `docs/TESTE-MANUAL.md`.
+
 ## Consequências
 - Todo o tráfego das contas e das lives passa pelo processo principal do HDeck (a ponte). Copiar bytes entre sockets no Node é barato (sem cópia em JavaScript, só `pipe`), mas um trabalho síncrono longo no processo principal atrasaria a rede das contas; se a bancada mostrar isso, a ponte vai para um `utilityProcess` sem mudar mais nada.
 - Um navegador por grupo ligado (mais memória, ver acima). Grupo desligado não tem navegador aberto.

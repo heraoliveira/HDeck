@@ -23,6 +23,36 @@ let colar = $state('')
 let ocupado = $state(false)
 let resultado: { ok: boolean; texto: string } | null = $state(null)
 let dispositivo: string | null = $state(null)
+type Placa = { nome: string; ip: string | null; wifi: boolean; ssid: string | null }
+let placas: Placa[] = $state([])
+let placaEscolhida = $state('')
+let resultadoPlaca: { ok: boolean; texto: string } | null = $state(null)
+
+async function lerPlacas() {
+  placas = (await tentar<'grupos.placas', Placa[]>('grupos.placas', {})) ?? []
+}
+$effect(() => {
+  placaEscolhida = g?.rede.placa ?? ''
+  void lerPlacas()
+})
+
+/** RN-193: a placa escolhida vale na hora (as contas do grupo abrem de novo por ela). */
+async function trocarPlaca() {
+  ocupado = true
+  resultadoPlaca = null
+  const r = await tentar<'grupos.placaDefinir', RespTeste>('grupos.placaDefinir', {
+    id: grupoId,
+    placa: placaEscolhida || null,
+  })
+  ocupado = false
+  if (r?.erro === 'wifiDesconectado') {
+    resultadoPlaca = { ok: false, texto: t('rede.wifiDesconectado') }
+    placaEscolhida = g?.rede.placa ?? ''
+  } else if (r?.saida) resultadoPlaca = { ok: true, texto: textoSaida(r.saida) }
+  else if (placaEscolhida)
+    resultadoPlaca = { ok: false, texto: `${t('rede.placaSemRede')}${r?.detalhe ? ` (${r.detalhe})` : ''}` }
+  void lerPlacas()
+}
 
 $effect(() => {
   // Preenche com o proxy guardado ao abrir (uma vez).
@@ -156,6 +186,27 @@ async function remover() {
         {/if}
       </div>
 
+      <strong>{t('rede.placaTitulo')}</strong>
+      <p class="pequeno muted">{t('rede.placaExplica')}</p>
+      <div class="linha">
+        <select class="campo cresce" bind:value={placaEscolhida} disabled={ocupado} onchange={trocarPlaca}>
+          <option value="">{t('rede.placaPadrao')}</option>
+          {#each placas as p (p.nome)}
+            <option value={p.nome}>{p.nome}{p.ssid ? ` (Wi-Fi “${p.ssid}”)` : p.wifi ? ' (Wi-Fi)' : ''} · {p.ip ?? t('rede.placaDesconectada')}</option>
+          {/each}
+          {#if placaEscolhida && !placas.some((p) => p.nome === placaEscolhida)}
+            <option value={placaEscolhida}>{placaEscolhida} · {t('rede.placaDesconectada')}</option>
+          {/if}
+        </select>
+        <button class="botao" type="button" disabled={ocupado} onclick={lerPlacas}>{t('rede.placaAtualizar')}</button>
+      </div>
+      {#if g.rede.placa && g.rede.wifi}
+        <div class="estado com-proxy pequeno">{t('rede.wifiPreso', { placa: g.rede.placa, rede: g.rede.wifi })}</div>
+      {/if}
+      {#if resultadoPlaca}<div class="resultado" class:ok={resultadoPlaca.ok}>{resultadoPlaca.texto}</div>{/if}
+
+      <div class="sep"></div>
+      <strong>{t('rede.proxyTitulo')}</strong>
       <label>
         {t('rede.colar')}
         <div class="linha">

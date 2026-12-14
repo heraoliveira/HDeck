@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- **Placa de rede por grupo:** em *Rede e dispositivo*, escolha por qual conexão do PC o grupo sai — por exemplo o Wi-Fi ligado ao roteador do celular, com o PC no cabo. Com o Wi-Fi escolhido, o grupo só sai por ele e só na rede do celular: se o Wi-Fi desligar, ficar sem sinal ou conectar em outra rede (como a de casa), o grupo fica sem internet; nunca usa a rede do PC. Os grupos que já existiam continuam no cabo.
+
 - **Proxy por grupo** (no `⋯` do grupo → *Rede e dispositivo*): SOCKS5 ou HTTP, com usuário e senha; dá para colar o proxy como o vendedor entrega. Com proxy, tudo das contas do grupo sai só por ele — jogo, pop-ups, logins, lives, ping e consulta do canal — e, se o proxy cair, as contas ficam sem internet em vez de sair pela internet do PC (sem DNS, QUIC ou WebRTC por fora). O teste mostra o IP, o lugar e o fuso de saída. Aviso novo quando o proxy de um grupo não responde.
 - **Cada grupo é um computador diferente** (automático): navegador próprio por grupo (pasta, cookies e cache próprios) e uma identidade própria para os sites — versão do Windows, núcleos do processador, memória, um ruído fixo no desenho (canvas/WebGL) e no áudio, e o relógio no fuso do proxy. A versão do Edge continua a real, e nada muda nas páginas do Cloudflare e do login do Google. Na primeira vez que cada conta abre depois da atualização, a pasta dela muda de lugar sozinha (o login fica).
 - Lives com o jogo desligado: o PC podia dormir quando só as lives estavam abertas (o HDeck só impedia com algum jogo ligado), e aí as lives paravam de contar. Agora live aberta também mantém o PC acordado.
