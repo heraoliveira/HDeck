@@ -89,14 +89,44 @@ export function perfilWifi(ssid: string, seguranca: Seguranca, senha: string): s
 `
 }
 
-/** Lê a métrica IPv4 de cada placa em `netsh interface ipv4 show interfaces` (colunas: Idx Met MTU Estado Nome). */
-export function lerMetricas(texto: string): Map<string, number> {
-  const r = new Map<string, number>()
-  for (const linha of texto.split(/\r?\n/)) {
-    const m = /^\s*\d+\s+(\d+)\s+\d+\s+\S+\s+(.+?)\s*$/.exec(linha)
-    if (m) r.set(m[2]!, Number(m[1]))
+export type EstadoIsolamento = {
+  /** Métrica IPv4 da placa. */
+  metrica: number | null
+  /** IPv6 ligado na placa. */
+  ipv6: boolean | null
+  /** Quantos servidores DNS IPv4 a placa tem. */
+  dns: number | null
+  /** Política fMinimizeConnections (0 = o Windows não derruba o Wi-Fi por estar no cabo). */
+  politica: number | null
+}
+
+/** Consulta (sem administrador) tudo o que o isolamento muda, em JSON. */
+export function scriptConferir(placa: string): string {
+  const p = placa.replace(/'/g, "''")
+  return [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    `$m = (Get-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv4).InterfaceMetric`,
+    `$v6 = (Get-NetAdapterBinding -Name '${p}' -ComponentID ms_tcpip6).Enabled`,
+    `$dns = @((Get-DnsClientServerAddress -InterfaceAlias '${p}' -AddressFamily IPv4).ServerAddresses).Count`,
+    "$pol = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Name fMinimizeConnections).fMinimizeConnections",
+    '@{ metrica = $m; ipv6 = $v6; dns = $dns; politica = $pol } | ConvertTo-Json -Compress',
+  ].join('\n')
+}
+
+/** Isolada só com tudo conferido: rota por último, sem IPv6, sem DNS e sem o Windows derrubar o Wi-Fi. */
+export function estaIsolada(e: EstadoIsolamento): boolean {
+  return (e.metrica ?? 0) >= METRICA_ISOLADA && e.ipv6 === false && e.dns === 0 && e.politica === 0
+}
+
+function lerEstado(texto: string): EstadoIsolamento {
+  const j = JSON.parse(texto.trim() || '{}') as Record<string, unknown>
+  const num = (v: unknown) => (typeof v === 'number' ? v : null)
+  return {
+    metrica: num(j.metrica),
+    ipv6: typeof j.ipv6 === 'boolean' ? j.ipv6 : null,
+    dns: num(j.dns),
+    politica: num(j.politica),
   }
-  return r
 }
 
 /** Comandos (PowerShell) que isolam a placa: rodam uma vez, como administrador. */
@@ -148,11 +178,16 @@ export class ConexaoWifi {
     return redes
   }
 
-  /** A placa já está isolada (a rota dela perde para as outras)? */
+  /** A placa já está isolada? Confere cada uma das mudanças: uma que faltar = não isolada. */
   async isolada(placa: string): Promise<boolean> {
     try {
-      const m = lerMetricas(await this.rodar('netsh', ['interface', 'ipv4', 'show', 'interfaces']))
-      return (m.get(placa) ?? 0) >= METRICA_ISOLADA
+      const saida = await this.rodar('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        scriptConferir(placa),
+      ])
+      return estaIsolada(lerEstado(saida))
     } catch {
       return false
     }

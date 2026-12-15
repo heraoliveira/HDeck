@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   ConexaoWifi,
   ErroWifi,
-  lerMetricas,
+  estaIsolada,
   lerRedesVisiveis,
   METRICA_ISOLADA,
   perfilWifi,
+  scriptConferir,
   scriptIsolar,
 } from '../../src/main/adaptadores/node/wifi-conexao.ts'
 
@@ -43,25 +44,32 @@ SSID 5 : Casa 6E
          Signal             : 40%
 `
 
-const METRICAS = `
-Idx     Met         MTU          Estado               Nome
----  ----------  ----------  ------------  ---------------------------
-  1          75  4294967295  connected     Loopback Pseudo-Interface 1
- 12          25        1500  connected     Ethernet
- 18          35        1500  disconnected  Wi-Fi
-`
+const ISOLADA = { metrica: METRICA_ISOLADA, ipv6: false, dns: 0, politica: 0 }
+const NORMAL = { metrica: 35, ipv6: true, dns: 2, politica: null }
+/** Responde como o PowerShell: a conferência devolve o estado; a elevação o muda. */
+function powershell(estado: { atual: object }, elevar?: () => object | undefined) {
+  return (args: string[]) => {
+    const cmd = args.at(-1) ?? ''
+    if (cmd.includes('Start-Process')) {
+      estado.atual = elevar?.() ?? ISOLADA
+      return ''
+    }
+    return JSON.stringify(estado.atual)
+  }
+}
 
 type Chamada = { programa: string; args: string[] }
 
 function montar(opcoes: {
-  metrica?: number
-  elevar?: () => void
+  isolada?: boolean
+  elevar?: () => object | undefined
   redes?: string
   ssidDepois?: string
   conectar?: () => void
 }) {
   const chamadas: Chamada[] = []
-  let metrica = opcoes.metrica ?? 35
+  const estado = { atual: opcoes.isolada ? ISOLADA : NORMAL }
+  const ps = powershell(estado, opcoes.elevar)
   let ssid = ''
   let perfil = ''
   const c = new ConexaoWifi({
@@ -70,13 +78,8 @@ function montar(opcoes: {
     endereco: () => (ssid ? '192.168.43.10' : null),
     rodar: async (programa, args) => {
       chamadas.push({ programa, args })
-      if (programa === 'powershell') {
-        opcoes.elevar?.()
-        metrica = METRICA_ISOLADA
-        return ''
-      }
+      if (programa === 'powershell') return ps(args)
       const cmd = args.slice(0, 3).join(' ')
-      if (cmd === 'interface ipv4 show') return METRICAS.replace(/ 35 /, ` ${metrica} `)
       if (cmd === 'wlan show networks') return opcoes.redes ?? REDES_PT
       if (cmd === 'wlan add profile') {
         const arq = /filename="(.+)"/.exec(args[3]!)![1]!
@@ -123,13 +126,6 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
   })
 
   it('RN-194: isolar põe a rota da placa por último, tira IPv6 e DNS e impede o Windows de derrubar o Wi-Fi', () => {
-    expect(lerMetricas(METRICAS)).toEqual(
-      new Map([
-        ['Loopback Pseudo-Interface 1', 75],
-        ['Ethernet', 25],
-        ['Wi-Fi', 35],
-      ]),
-    )
     const s = scriptIsolar("Wi-Fi d'Hera")
     expect(s).toContain(
       `-InterfaceAlias 'Wi-Fi d''Hera' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
@@ -137,42 +133,61 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     expect(s).toContain('ms_tcpip6')
     expect(s).toContain('address=none')
     expect(s).toContain('fMinimizeConnections -Type DWord -Value 0')
+    const c = scriptConferir("Wi-Fi d'Hera")
+    expect(c).toContain("-InterfaceAlias 'Wi-Fi d''Hera'")
+    expect(c).toContain('ConvertTo-Json')
+  })
+
+  it('RN-194: só conta como isolada com as quatro mudanças feitas; uma que faltar = não isolada', () => {
+    expect(estaIsolada(ISOLADA)).toBe(true)
+    expect(estaIsolada({ ...ISOLADA, metrica: 35 })).toBe(false)
+    expect(estaIsolada({ ...ISOLADA, ipv6: true })).toBe(false)
+    expect(estaIsolada({ ...ISOLADA, ipv6: null })).toBe(false)
+    expect(estaIsolada({ ...ISOLADA, dns: 1 })).toBe(false)
+    expect(estaIsolada({ ...ISOLADA, politica: null })).toBe(false)
+    expect(estaIsolada({ ...ISOLADA, politica: 1 })).toBe(false)
   })
 
   it('RN-194: pede o administrador só quando a placa ainda não está isolada; recusa ou falha não deixa conectar', async () => {
-    const ja = montar({ metrica: METRICA_ISOLADA })
+    const ja = montar({ isolada: true })
     await ja.c.isolar('Wi-Fi')
-    expect(ja.chamadas.some((x) => x.programa === 'powershell')).toBe(false)
+    expect(ja.chamadas.some((x) => x.args.at(-1)?.includes('Start-Process'))).toBe(false)
 
     const nova = montar({})
     expect(await nova.c.isolada('Wi-Fi')).toBe(false)
     await nova.c.isolar('Wi-Fi')
-    expect(nova.chamadas.filter((x) => x.programa === 'powershell')).toHaveLength(1)
+    expect(nova.chamadas.filter((x) => x.args.at(-1)?.includes('Start-Process'))).toHaveLength(1)
     expect(await nova.c.isolada('Wi-Fi')).toBe(true)
+
+    // A métrica mudou, mas o IPv6 ou o DNS não: não está isolada, e não conecta.
+    const meio = montar({ elevar: () => ({ ...ISOLADA, ipv6: true }) })
+    await expect(meio.c.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
+    const semDns = montar({ elevar: () => ({ ...ISOLADA, dns: 2 }) })
+    await expect(semDns.c.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
 
     const recusou = new ConexaoWifi({
       ssid: async () => '',
       endereco: () => null,
-      rodar: async (p) => {
-        if (p === 'powershell') throw new Error('A operação foi cancelada pelo usuário.')
-        return METRICAS
+      rodar: async (_p, args) => {
+        if (args.at(-1)?.includes('Start-Process')) throw new Error('A operação foi cancelada pelo usuário.')
+        return JSON.stringify(NORMAL)
       },
     })
     await expect(recusou.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'cancelado' })
-    const naoMudou = new ConexaoWifi({
-      ssid: async () => '',
-      endereco: () => null,
-      rodar: async () => METRICAS,
-    })
-    await expect(naoMudou.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
-    const semNetsh = new ConexaoWifi({
+    const semPowershell = new ConexaoWifi({
       ssid: async () => '',
       endereco: () => null,
       rodar: async () => {
-        throw new Error('sem netsh')
+        throw new Error('sem powershell')
       },
     })
-    expect(await semNetsh.isolada('Wi-Fi')).toBe(false)
+    expect(await semPowershell.isolada('Wi-Fi')).toBe(false)
+    const lixo = new ConexaoWifi({
+      ssid: async () => '',
+      endereco: () => null,
+      rodar: async () => 'não é json',
+    })
+    expect(await lixo.isolada('Wi-Fi')).toBe(false)
   })
 
   it('RN-194: conecta com a senha num perfil do HDeck (arquivo apagado) e espera a placa ganhar endereço', async () => {
