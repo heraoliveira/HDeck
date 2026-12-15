@@ -25,6 +25,8 @@ export class ErroWifi extends Error {
   constructor(
     readonly codigo: 'localizacao' | 'senha' | 'naoConectou' | 'isolar' | 'cancelado' | 'semWifi',
     mensagem: string,
+    /** Isolar: o que faltou, em palavras. */
+    readonly itens: string[] = [],
   ) {
     super(mensagem)
   }
@@ -59,8 +61,9 @@ export function lerRedesVisiveis(texto: string): RedeVisivel[] {
     const valor = m?.[1]?.trim() ?? ''
     const pct = /^(\d{1,3})\s*%$/.exec(valor)
     if (pct) atual.sinal = Math.max(atual.sinal, Number(pct[1]))
-    else if (/^WPA3/i.test(valor)) atual.seguranca = 'wpa3'
-    else if (/^WPA2/i.test(valor) && atual.seguranca !== 'wpa3') atual.seguranca = 'wpa2'
+    // Rede de transição (WPA2 e WPA3): WPA2, que toda placa aceita.
+    else if (/^WPA3/i.test(valor) && atual.seguranca !== 'wpa2') atual.seguranca = 'wpa3'
+    else if (/^WPA2/i.test(valor)) atual.seguranca = 'wpa2'
     else if (/^WPA-?(Personal|Pessoal|PSK)/i.test(valor) && atual.seguranca === 'aberta')
       atual.seguranca = 'wpa'
   }
@@ -94,7 +97,7 @@ export type EstadoIsolamento = {
   metrica: number | null
   /** IPv6 ligado na placa. */
   ipv6: boolean | null
-  /** Quantos servidores DNS IPv4 a placa tem. */
+  /** Quantos servidores DNS IPv4 fora do próprio PC (127.x) a placa tem. */
   dns: number | null
   /** Política fMinimizeConnections (0 = o Windows não derruba o Wi-Fi por estar no cabo). */
   politica: number | null
@@ -107,15 +110,28 @@ export function scriptConferir(placa: string): string {
     "$ErrorActionPreference = 'SilentlyContinue'",
     `$m = (Get-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv4).InterfaceMetric`,
     `$v6 = (Get-NetAdapterBinding -Name '${p}' -ComponentID ms_tcpip6).Enabled`,
-    `$dns = @((Get-DnsClientServerAddress -InterfaceAlias '${p}' -AddressFamily IPv4).ServerAddresses).Count`,
+    // DNS que apontam para o próprio PC (127.x) não saem pela placa.
+    `$dns = @((Get-DnsClientServerAddress -InterfaceAlias '${p}' -AddressFamily IPv4).ServerAddresses | Where-Object { $_ -notlike '127.*' }).Count`,
     "$pol = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Name fMinimizeConnections).fMinimizeConnections",
     '@{ metrica = $m; ipv6 = $v6; dns = $dns; politica = $pol } | ConvertTo-Json -Compress',
   ].join('\n')
 }
 
+export type ItemIsolamento = 'rota' | 'ipv6' | 'dns' | 'politica'
+
+/** O que ainda falta para a placa estar isolada (vazio = isolada). */
+export function faltaIsolar(e: EstadoIsolamento): ItemIsolamento[] {
+  const falta: ItemIsolamento[] = []
+  if ((e.metrica ?? 0) < METRICA_ISOLADA) falta.push('rota')
+  if (e.ipv6 !== false) falta.push('ipv6')
+  if (e.dns !== 0) falta.push('dns')
+  if (e.politica !== 0) falta.push('politica')
+  return falta
+}
+
 /** Isolada só com tudo conferido: rota por último, sem IPv6, sem DNS e sem o Windows derrubar o Wi-Fi. */
 export function estaIsolada(e: EstadoIsolamento): boolean {
-  return (e.metrica ?? 0) >= METRICA_ISOLADA && e.ipv6 === false && e.dns === 0 && e.politica === 0
+  return faltaIsolar(e).length === 0
 }
 
 function lerEstado(texto: string): EstadoIsolamento {
@@ -130,21 +146,36 @@ function lerEstado(texto: string): EstadoIsolamento {
 }
 
 /** Comandos (PowerShell) que isolam a placa: rodam uma vez, como administrador. */
-export function scriptIsolar(placa: string): string {
+export function scriptIsolar(placa: string, registro?: string): string {
   const p = placa.replace(/'/g, "''")
+  const chave = "'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy'"
   return [
     '$ErrorActionPreference = "Continue"',
+    ...(registro ? [`Start-Transcript -Path '${registro.replace(/'/g, "''")}' -Force | Out-Null`] : []),
     // O PC só usa a placa se não houver outra: a rota dela fica por último.
     `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
     `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv6 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
-    // Sem IPv6 (o HDeck usa só IPv4 nela) e sem DNS (o HDeck resolve por conta própria pela placa).
+    // Sem IPv6: o HDeck usa só IPv4 nela.
     `Disable-NetAdapterBinding -Name '${p}' -ComponentID ms_tcpip6`,
-    `netsh interface ipv4 set dnsservers name="${placa.replace(/"/g, '')}" source=static address=none register=none validate=no`,
-    // O Windows não desconecta o Wi-Fi por estar no cabo.
-    "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Force | Out-Null",
-    "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Name fMinimizeConnections -Type DWord -Value 0",
+    // DNS no próprio PC: "nenhum DNS" numa rede automática (DHCP) faz o Windows voltar ao DNS do roteador.
+    // O HDeck resolve os nomes por conta própria, pela placa (RN-193).
+    `Set-DnsClientServerAddress -InterfaceAlias '${p}' -ServerAddresses '127.0.0.1'`,
+    // O Windows não desconecta o Wi-Fi por estar no cabo (sem apagar outras políticas que já existam).
+    `if (-not (Test-Path ${chave})) { New-Item -Path ${chave} -Force | Out-Null }`,
+    `Set-ItemProperty -Path ${chave} -Name fMinimizeConnections -Type DWord -Value 0`,
+    ...(registro ? ['Stop-Transcript | Out-Null'] : []),
   ].join('\n')
 }
+
+const NOMES_ITENS: Record<ItemIsolamento, string> = {
+  rota: 'prioridade da rota',
+  ipv6: 'IPv6',
+  dns: 'DNS',
+  politica: 'política do Windows',
+}
+
+/** PowerShell com o script codificado: aspas e várias linhas passam intactas pela linha de comando. */
+const codificar = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
 
 /** Conecta e desconecta a placa Wi-Fi nas redes dos grupos (RN-194). */
 export class ConexaoWifi {
@@ -156,6 +187,8 @@ export class ConexaoWifi {
       /** IPv4 da placa (null = ainda sem endereço). */
       endereco: (placa: string) => string | null
       esperarMs?: number
+      /** Arquivo onde o isolamento escreve o que o Windows respondeu (para diagnóstico). */
+      registro?: string
     },
   ) {}
 
@@ -178,39 +211,52 @@ export class ConexaoWifi {
     return redes
   }
 
-  /** A placa já está isolada? Confere cada uma das mudanças: uma que faltar = não isolada. */
-  async isolada(placa: string): Promise<boolean> {
+  /** O que falta para a placa estar isolada (vazio = isolada). Sem conseguir conferir = falta tudo. */
+  async falta(placa: string): Promise<ItemIsolamento[]> {
     try {
       const saida = await this.rodar('powershell', [
         '-NoProfile',
         '-NonInteractive',
-        '-Command',
-        scriptConferir(placa),
+        '-EncodedCommand',
+        codificar(scriptConferir(placa)),
       ])
-      return estaIsolada(lerEstado(saida))
+      return faltaIsolar(lerEstado(saida))
     } catch {
-      return false
+      return ['rota', 'ipv6', 'dns', 'politica']
     }
+  }
+
+  /** A placa já está isolada? Confere cada uma das mudanças: uma que faltar = não isolada. */
+  async isolada(placa: string): Promise<boolean> {
+    return (await this.falta(placa)).length === 0
   }
 
   /** Isola a placa (uma vez; o Windows pede a permissão de administrador). */
   async isolar(placa: string): Promise<void> {
     if (await this.isolada(placa)) return
-    const codificado = Buffer.from(scriptIsolar(placa), 'utf16le').toString('base64')
     const elevar = [
       '$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden',
-      `-ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${codificado}'`,
+      `-ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${codificar(scriptIsolar(placa, this.d.registro))}'`,
       '; exit $p.ExitCode',
     ].join(' ')
     try {
-      await this.rodar('powershell', ['-NoProfile', '-NonInteractive', '-Command', elevar], 120_000)
+      await this.rodar(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', codificar(elevar)],
+        120_000,
+      )
     } catch (e) {
       const txt = String((e as Error).message ?? e)
       // Recusou na janela do Windows ("A operação foi cancelada pelo usuário").
       if (/cancel/i.test(txt)) throw new ErroWifi('cancelado', 'a permissão do Windows foi recusada')
     }
-    if (!(await this.isolada(placa)))
-      throw new ErroWifi('isolar', `o Windows não deixou isolar a placa "${placa}"`)
+    const falta = await this.falta(placa)
+    if (falta.length)
+      throw new ErroWifi(
+        'isolar',
+        `o Windows não deixou isolar a placa "${placa}" (faltou: ${falta.map((i) => NOMES_ITENS[i]).join(', ')})`,
+        falta.map((i) => NOMES_ITENS[i]),
+      )
   }
 
   /**

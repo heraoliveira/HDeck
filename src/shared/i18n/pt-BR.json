@@ -638,6 +638,7 @@
   "rede.wifiErroSenha": "Não conectou: confira a senha do Wi-Fi.",
   "rede.wifiErroNaoConectou": "O Wi-Fi não conectou nessa rede. Confira se o roteador do celular está ligado e perto do PC.",
   "rede.wifiErroIsolar": "O Windows não deixou isolar a placa. Sem isso o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
+  "rede.wifiErroIsolarItens": "O Windows não deixou isolar a placa (faltou: {itens}). Sem isso o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
   "rede.wifiErroCancelado": "A permissão do Windows foi recusada. Sem ela o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
   "rede.wifiErroSemWifi": "Esta placa não é Wi-Fi.",
   "rede.wifiOcupada": "Esta placa já está na rede de outro grupo ({grupo}). Uma placa Wi-Fi entra numa rede por vez.",

@@ -4,6 +4,7 @@ import {
   ConexaoWifi,
   ErroWifi,
   estaIsolada,
+  faltaIsolar,
   lerRedesVisiveis,
   METRICA_ISOLADA,
   perfilWifi,
@@ -46,10 +47,16 @@ SSID 5 : Casa 6E
 
 const ISOLADA = { metrica: METRICA_ISOLADA, ipv6: false, dns: 0, politica: 0 }
 const NORMAL = { metrica: 35, ipv6: true, dns: 2, politica: null }
+/** O PowerShell recebe os scripts codificados (-EncodedCommand). */
+const script = (args: string[]) => {
+  const i = args.indexOf('-EncodedCommand')
+  return i < 0 ? (args.at(-1) ?? '') : Buffer.from(args[i + 1]!, 'base64').toString('utf16le')
+}
+
 /** Responde como o PowerShell: a conferência devolve o estado; a elevação o muda. */
 function powershell(estado: { atual: object }, elevar?: () => object | undefined) {
   return (args: string[]) => {
-    const cmd = args.at(-1) ?? ''
+    const cmd = script(args)
     if (cmd.includes('Start-Process')) {
       estado.atual = elevar?.() ?? ISOLADA
       return ''
@@ -102,9 +109,12 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     expect(lerRedesVisiveis(REDES_PT)).toEqual([
       { ssid: 'HERA', sinal: 81, seguranca: 'wpa2' },
       { ssid: 'brisa-2285772', sinal: 40, seguranca: 'wpa2' },
-      { ssid: 'Casa 6E', sinal: 40, seguranca: 'wpa3' },
+      { ssid: 'Casa 6E', sinal: 40, seguranca: 'wpa2' },
       { ssid: 'Café', sinal: 20, seguranca: 'aberta' },
     ])
+    expect(
+      lerRedesVisiveis('SSID 1 : Nova\n  Authentication : WPA3-Personal\n  Signal : 9%')[0]?.seguranca,
+    ).toBe('wpa3')
     expect(lerRedesVisiveis('SSID 1 : Velha\n  Authentication : WPA-Personal\n  Signal : 5%')).toEqual([
       { ssid: 'Velha', sinal: 5, seguranca: 'wpa' },
     ])
@@ -131,11 +141,20 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
       `-InterfaceAlias 'Wi-Fi d''Hera' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
     )
     expect(s).toContain('ms_tcpip6')
-    expect(s).toContain('address=none')
+    // "Nenhum DNS" numa rede automática volta ao DNS do roteador: o DNS fica no próprio PC.
+    expect(s).toContain(
+      "Set-DnsClientServerAddress -InterfaceAlias 'Wi-Fi d''Hera' -ServerAddresses '127.0.0.1'",
+    )
+    expect(s).not.toContain('address=none')
+    expect(s).toContain('if (-not (Test-Path')
+    expect(scriptIsolar('Wi-Fi', "C:\\logs\\wifi'isolar.log")).toContain(
+      "Start-Transcript -Path 'C:\\logs\\wifi''isolar.log'",
+    )
     expect(s).toContain('fMinimizeConnections -Type DWord -Value 0')
     const c = scriptConferir("Wi-Fi d'Hera")
     expect(c).toContain("-InterfaceAlias 'Wi-Fi d''Hera'")
     expect(c).toContain('ConvertTo-Json')
+    expect(c).toContain("-notlike '127.*'")
   })
 
   it('RN-194: só conta como isolada com as quatro mudanças feitas; uma que faltar = não isolada', () => {
@@ -146,30 +165,32 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     expect(estaIsolada({ ...ISOLADA, dns: 1 })).toBe(false)
     expect(estaIsolada({ ...ISOLADA, politica: null })).toBe(false)
     expect(estaIsolada({ ...ISOLADA, politica: 1 })).toBe(false)
+    expect(faltaIsolar(NORMAL)).toEqual(['rota', 'ipv6', 'dns', 'politica'])
+    expect(faltaIsolar({ ...ISOLADA, dns: 2 })).toEqual(['dns'])
   })
 
   it('RN-194: pede o administrador só quando a placa ainda não está isolada; recusa ou falha não deixa conectar', async () => {
     const ja = montar({ isolada: true })
     await ja.c.isolar('Wi-Fi')
-    expect(ja.chamadas.some((x) => x.args.at(-1)?.includes('Start-Process'))).toBe(false)
+    expect(ja.chamadas.some((x) => script(x.args).includes('Start-Process'))).toBe(false)
 
     const nova = montar({})
     expect(await nova.c.isolada('Wi-Fi')).toBe(false)
     await nova.c.isolar('Wi-Fi')
-    expect(nova.chamadas.filter((x) => x.args.at(-1)?.includes('Start-Process'))).toHaveLength(1)
+    expect(nova.chamadas.filter((x) => script(x.args).includes('Start-Process'))).toHaveLength(1)
     expect(await nova.c.isolada('Wi-Fi')).toBe(true)
 
     // A métrica mudou, mas o IPv6 ou o DNS não: não está isolada, e não conecta.
     const meio = montar({ elevar: () => ({ ...ISOLADA, ipv6: true }) })
     await expect(meio.c.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
     const semDns = montar({ elevar: () => ({ ...ISOLADA, dns: 2 }) })
-    await expect(semDns.c.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
+    await expect(semDns.c.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar', itens: ['DNS'] })
 
     const recusou = new ConexaoWifi({
       ssid: async () => '',
       endereco: () => null,
       rodar: async (_p, args) => {
-        if (args.at(-1)?.includes('Start-Process')) throw new Error('A operação foi cancelada pelo usuário.')
+        if (script(args).includes('Start-Process')) throw new Error('A operação foi cancelada pelo usuário.')
         return JSON.stringify(NORMAL)
       },
     })
