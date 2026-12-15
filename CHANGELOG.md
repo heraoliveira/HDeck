@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- **Wi-Fi só do grupo:** ao escolher o Wi-Fi como placa do grupo, o HDeck mostra as redes ao alcance; escolha a do celular, digite a senha e o HDeck conecta o Wi-Fi nela sozinho — sem você conectar pelo Windows e sem o PC sair do cabo. Na primeira vez o Windows pede permissão de administrador para isolar a placa (o PC nunca passa a usar esse Wi-Fi). Se o Wi-Fi cair, o HDeck reconecta; ao fechar o HDeck, ele desconecta.
+
 - Teste do proxy mostra a operadora do IP e avisa quando o proxy troca de IP a cada conexão (rotativo), que derruba o login nos jogos. *Rede e dispositivo* lista as conexões do grupo que falharam (também em `logs\rede.log`).
 
 - **Placa de rede por grupo:** em *Rede e dispositivo*, escolha por qual conexão do PC o grupo sai — por exemplo o Wi-Fi ligado ao roteador do celular, com o PC no cabo. Com o Wi-Fi escolhido, o grupo só sai por ele e só na rede do celular: se o Wi-Fi desligar, ficar sem sinal ou conectar em outra rede (como a de casa), o grupo fica sem internet; nunca usa a rede do PC. Os grupos que já existiam continuam no cabo.

@@ -23,6 +23,7 @@ export const NOMES_CANAIS = [
   'grupos.placas',
   'grupos.redeFalhas',
   'grupos.placaDefinir',
+  'grupos.wifiRedes',
   'contas.adicionar',
   'contas.editar',
   'contas.apagar',
