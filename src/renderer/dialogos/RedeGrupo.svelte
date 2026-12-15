@@ -103,7 +103,9 @@ async function trocarPlaca(wifi?: { ssid: string; senha: string | null; seguranc
     ...(wifi ? { wifi } : {}),
   })
   ocupado = false
-  if (r?.erro === 'wifiOcupada') {
+  if (r?.erro === 'isolar' && r.itens?.length) {
+    resultadoPlaca = { ok: false, texto: t('rede.wifiErroIsolarItens', { itens: r.itens.join(', ') }) }
+  } else if (r?.erro === 'wifiOcupada') {
     resultadoPlaca = { ok: false, texto: t('rede.wifiOcupada', { grupo: r.detalhe ?? '' }) }
   } else if (r && !r.ok && r.erro && ERROS_WIFI[r.erro]) {
     resultadoPlaca = { ok: false, texto: t(ERROS_WIFI[r.erro]!) }
@@ -210,7 +212,13 @@ async function verFalhas() {
   falhas = (await tentar<'grupos.redeFalhas', Falha[]>('grupos.redeFalhas', { id: grupoId })) ?? []
 }
 
-type RespTeste = { ok: boolean; erro?: string; detalhe?: string; saida?: Omit<SaidaRede, 'em'> }
+type RespTeste = {
+  ok: boolean
+  erro?: string
+  detalhe?: string
+  itens?: string[]
+  saida?: Omit<SaidaRede, 'em'>
+}
 
 async function testar() {
   ocupado = true

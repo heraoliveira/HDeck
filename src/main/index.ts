@@ -301,6 +301,7 @@ async function iniciar(): Promise<void> {
       return vigiaWifi.ssidDe(placa)
     },
     endereco: enderecoDaPlaca,
+    registro: join(pastaDados, 'logs', 'wifi-isolar.log'),
   })
   const tentativasWifi = new Map<string, number>()
   /** RN-194: placa Wi-Fi de grupo fora da rede dele (caiu, ou o Windows trocou): o HDeck conecta de novo. */
@@ -903,6 +904,7 @@ async function iniciar(): Promise<void> {
             ok: false,
             erro: err instanceof ErroWifi ? err.codigo : 'naoConectou',
             detalhe: String((err as Error).message ?? err),
+            itens: err instanceof ErroWifi ? err.itens : [],
           }
         }
         tentativasWifi.delete(e.placa)
@@ -916,7 +918,11 @@ async function iniciar(): Promise<void> {
           try {
             await conexaoWifi.isolar(e.placa)
           } catch (err) {
-            return { ok: false, erro: err instanceof ErroWifi ? err.codigo : 'isolar' }
+            return {
+              ok: false,
+              erro: err instanceof ErroWifi ? err.codigo : 'isolar',
+              itens: err instanceof ErroWifi ? err.itens : [],
+            }
           }
         }
       }
