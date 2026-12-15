@@ -289,15 +289,16 @@ export class ConexaoWifi {
       const arquivo = join(tmpdir(), `hdeck-wifi-${randomBytes(6).toString('hex')}.xml`)
       await writeFile(arquivo, perfilWifi(ssid, seg, senha), { mode: 0o600 })
       try {
-        // Sai o perfil antigo desta rede (o da pessoa e o "HDeck-<rede>" de antes); entra o do HDeck.
+        // Sai o perfil antigo desta rede (o da pessoa e o "HDeck-<rede>" de antes), só se for desta rede.
         for (const nome of [NOME_PERFIL(ssid), NOME_ANTIGO(ssid)])
-          await this.rodar('netsh', [
-            'wlan',
-            'delete',
-            'profile',
-            arg('name', nome),
-            arg('interface', placa),
-          ]).catch(() => '')
+          if (await this.perfilDaRede(placa, nome, ssid))
+            await this.rodar('netsh', [
+              'wlan',
+              'delete',
+              'profile',
+              arg('name', nome),
+              arg('interface', placa),
+            ]).catch(() => '')
         await this.rodar('netsh', [
           'wlan',
           'add',
@@ -326,7 +327,9 @@ export class ConexaoWifi {
       if (naRede && this.d.endereco(placa)) return
       if (naRede && renovarEm.length && Date.now() >= renovarEm[0]!) {
         renovarEm.shift()
-        await this.rodar('ipconfig', ['/renew', placa], 30_000).catch(() => '')
+        // Dentro do prazo: o pedido de endereço nunca passa do fim da espera.
+        const resta = ate - Date.now()
+        if (resta > 500) await this.rodar('ipconfig', ['/renew', placa], resta).catch(() => '')
         continue
       }
       await new Promise((r) => setTimeout(r, 500))
@@ -338,6 +341,18 @@ export class ConexaoWifi {
         `o Wi-Fi entrou na rede "${ssid}", mas o celular não entregou endereço (DHCP)`,
       )
     throw new ErroWifi('naoConectou', `o Wi-Fi não conectou na rede "${ssid}" (senha certa? celular perto?)`)
+  }
+
+  /** O perfil salvo com este nome é desta rede? (`netsh wlan show profile` mostra o SSID entre aspas.) */
+  private async perfilDaRede(placa: string, nome: string, ssid: string): Promise<boolean> {
+    const texto = await this.rodar('netsh', [
+      'wlan',
+      'show',
+      'profile',
+      arg('name', nome),
+      arg('interface', placa),
+    ]).catch(() => '')
+    return texto.split(/\r?\n/).some((l) => /SSID/i.test(l) && l.trim().endsWith(`"${ssid}"`))
   }
 
   /** Grava no registro o estado da placa no Windows (para achar a causa quando não conecta). */

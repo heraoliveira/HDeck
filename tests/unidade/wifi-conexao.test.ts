@@ -88,6 +88,12 @@ function montar(opcoes: {
       if (programa === 'powershell') return ps(args)
       const cmd = args.slice(0, 3).join(' ')
       if (cmd === 'wlan show networks') return opcoes.redes ?? REDES_PT
+      if (cmd === 'wlan show profile') {
+        // "HERA" é desta rede; "HDeck-HERA" também; "HDeck-Outra" é de outra rede com o nome parecido.
+        const nome = /name="(.+)"/.exec(args[3]!)![1]!
+        const rede = nome === 'HDeck-Outra' ? 'Outra' : nome.replace(/^HDeck-/, '')
+        return `Perfil ${nome}\n    Nome do SSID           : "${rede}"\n`
+      }
       if (cmd === 'wlan add profile') {
         const arq = /filename="(.+)"/.exec(args[3]!)![1]!
         perfil = await readFile(arq, 'utf8')
@@ -228,6 +234,21 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     const apagados = t.chamadas.filter((x) => x.args[1] === 'delete').map((x) => x.args[3])
     expect(apagados).toEqual(['name="HERA"', 'name="HDeck-HERA"'])
 
+    // Perfil com o nome parecido, mas de outra rede: fica.
+    const outra = montar({ ssidDepois: 'Outra' })
+    await outra.c.conectar('Wi-Fi', 'Outra', 'senha-outra-1').catch(() => {})
+    const ver = new ConexaoWifi({
+      ssid: async () => 'x',
+      endereco: () => null,
+      rodar: async (_p, args) =>
+        args[2] === 'profile' && args[1] === 'show' ? 'Nome do SSID : "Outra-coisa"' : '',
+    })
+    expect(
+      await (
+        ver as unknown as { perfilDaRede: (a: string, b: string, c: string) => Promise<boolean> }
+      ).perfilDaRede('Wi-Fi', 'HDeck-Outra', 'Outra'),
+    ).toBe(false)
+
     // Sem senha: usa o perfil do HDeck já gravado.
     const sem = montar({})
     await sem.c.conectar('Wi-Fi', 'HERA', null)
@@ -316,9 +337,31 @@ describe('RN-194 · placa na rede, mas sem endereço', () => {
       },
     })
     await expect(c.conectar('Wi-Fi', 'HERA', null)).rejects.toMatchObject({ codigo: 'semEndereco' })
-    expect(renovacoes).toHaveLength(2)
+    expect(renovacoes.length).toBeGreaterThanOrEqual(1)
     expect(await ler(registro, 'utf8')).toContain('169.254.10.2')
     // Sem arquivo de registro, o diagnóstico não faz nada.
     await new ConexaoWifi({ ssid: async () => '', endereco: () => null }).diagnosticar('Wi-Fi', 'x')
+  })
+})
+
+describe('RN-194 · pedido de endereço dentro do prazo', () => {
+  it('RN-194: o pedido de endereço que demora não estica a espera além do prazo', async () => {
+    const prazos: number[] = []
+    const c = new ConexaoWifi({
+      esperarMs: 1500,
+      ssid: async () => 'HERA',
+      endereco: () => null,
+      rodar: async (programa, _args, tempoMs) => {
+        if (programa === 'ipconfig') {
+          prazos.push(tempoMs ?? 0)
+          await new Promise((r) => setTimeout(r, tempoMs ?? 0))
+        }
+        return ''
+      },
+    })
+    const t0 = Date.now()
+    await expect(c.conectar('Wi-Fi', 'HERA', null)).rejects.toMatchObject({ codigo: 'semEndereco' })
+    expect(Date.now() - t0).toBeLessThan(2500)
+    expect(prazos.every((p) => p <= 1500)).toBe(true)
   })
 })
