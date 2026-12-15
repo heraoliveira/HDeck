@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { unlink, writeFile } from 'node:fs/promises'
+import { appendFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -23,7 +23,14 @@ export type Rodar = (programa: string, args: string[], tempoMs?: number) => Prom
 
 export class ErroWifi extends Error {
   constructor(
-    readonly codigo: 'localizacao' | 'senha' | 'naoConectou' | 'isolar' | 'cancelado' | 'semWifi',
+    readonly codigo:
+      | 'localizacao'
+      | 'senha'
+      | 'naoConectou'
+      | 'semEndereco'
+      | 'isolar'
+      | 'cancelado'
+      | 'semWifi',
     mensagem: string,
     /** Isolar: o que faltou, em palavras. */
     readonly itens: string[] = [],
@@ -35,7 +42,13 @@ export class ErroWifi extends Error {
 /** Prioridade da placa isolada: bem acima da do cabo (o Windows usa a rota de menor número). */
 export const METRICA_ISOLADA = 5000
 
-const NOME_PERFIL = (ssid: string) => `HDeck-${ssid}`
+/**
+ * O perfil tem o nome da própria rede (o Windows mostra o nome do perfil na lista de redes). Grava por cima
+ * do perfil que a pessoa já tinha dessa rede, que passa a ser manual: o Windows nunca conecta sozinho nela.
+ */
+const NOME_PERFIL = (ssid: string) => ssid
+/** Nome usado até a v0 do RN-194 ("HDeck-<rede>"): apagado ao gravar o perfil novo. */
+const NOME_ANTIGO = (ssid: string) => `HDeck-${ssid}`
 
 /** Parâmetro do netsh com valor entre aspas (nomes de rede e de placa podem ter espaços). */
 const arg = (chave: string, valor: string) => `${chave}="${valor}"`
@@ -151,7 +164,9 @@ export function scriptIsolar(placa: string, registro?: string): string {
   const chave = "'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy'"
   return [
     '$ErrorActionPreference = "Continue"',
-    ...(registro ? [`Start-Transcript -Path '${registro.replace(/'/g, "''")}' -Force | Out-Null`] : []),
+    ...(registro
+      ? [`Start-Transcript -Path '${registro.replace(/'/g, "''")}' -Append -Force | Out-Null`]
+      : []),
     // O PC só usa a placa se não houver outra: a rota dela fica por último.
     `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
     `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv6 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
@@ -274,6 +289,15 @@ export class ConexaoWifi {
       const arquivo = join(tmpdir(), `hdeck-wifi-${randomBytes(6).toString('hex')}.xml`)
       await writeFile(arquivo, perfilWifi(ssid, seg, senha), { mode: 0o600 })
       try {
+        // Sai o perfil antigo desta rede (o da pessoa e o "HDeck-<rede>" de antes); entra o do HDeck.
+        for (const nome of [NOME_PERFIL(ssid), NOME_ANTIGO(ssid)])
+          await this.rodar('netsh', [
+            'wlan',
+            'delete',
+            'profile',
+            arg('name', nome),
+            arg('interface', placa),
+          ]).catch(() => '')
         await this.rodar('netsh', [
           'wlan',
           'add',
@@ -292,12 +316,52 @@ export class ConexaoWifi {
       // Sem perfil do HDeck para esta rede: é preciso a senha.
       throw new ErroWifi('senha', String((e as Error).message ?? e))
     }
-    const ate = Date.now() + (this.d.esperarMs ?? 25_000)
+    const inicio = Date.now()
+    const ate = inicio + (this.d.esperarMs ?? 45_000)
+    // Celular que perde o primeiro pedido de endereço (DHCP): o Windows só pede de novo depois de minutos.
+    const renovarEm = [6_000, 20_000].map((ms) => inicio + Math.min(ms, (this.d.esperarMs ?? 45_000) / 3))
+    let naRede = false
     while (Date.now() < ate) {
-      if ((await this.d.ssid(placa)) === ssid && this.d.endereco(placa)) return
+      naRede = (await this.d.ssid(placa)) === ssid
+      if (naRede && this.d.endereco(placa)) return
+      if (naRede && renovarEm.length && Date.now() >= renovarEm[0]!) {
+        renovarEm.shift()
+        await this.rodar('ipconfig', ['/renew', placa], 30_000).catch(() => '')
+        continue
+      }
       await new Promise((r) => setTimeout(r, 500))
     }
+    await this.diagnosticar(placa, `conectar em "${ssid}"`)
+    if (naRede)
+      throw new ErroWifi(
+        'semEndereco',
+        `o Wi-Fi entrou na rede "${ssid}", mas o celular não entregou endereço (DHCP)`,
+      )
     throw new ErroWifi('naoConectou', `o Wi-Fi não conectou na rede "${ssid}" (senha certa? celular perto?)`)
+  }
+
+  /** Grava no registro o estado da placa no Windows (para achar a causa quando não conecta). */
+  async diagnosticar(placa: string, motivo: string): Promise<void> {
+    if (!this.d.registro) return
+    const p = placa.replace(/'/g, "''")
+    const script = [
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      `"===== $(Get-Date -Format s) ${motivo.replace(/["`$]/g, '')} ====="`,
+      'netsh wlan show interfaces',
+      `Get-NetIPConfiguration -InterfaceAlias '${p}' -Detailed | Format-List`,
+      `Get-NetIPAddress -InterfaceAlias '${p}' | Format-Table IPAddress, AddressFamily, PrefixOrigin, AddressState -AutoSize`,
+      `Get-NetIPInterface -InterfaceAlias '${p}' | Format-Table AddressFamily, InterfaceMetric, Dhcp, ConnectionState -AutoSize`,
+    ].join('\n')
+    try {
+      const saida = await this.rodar(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', codificar(script)],
+        30_000,
+      )
+      await appendFile(this.d.registro, `${saida}\n`)
+    } catch {
+      // Diagnóstico é extra: não atrapalha a resposta.
+    }
   }
 
   async desconectar(placa: string): Promise<void> {

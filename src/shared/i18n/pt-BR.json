@@ -637,6 +637,7 @@
   "rede.wifiErroLocalizacao": "O Windows só mostra as redes com a Localização ligada (Configurações > Privacidade e segurança > Localização). Ligue e procure de novo.",
   "rede.wifiErroSenha": "Não conectou: confira a senha do Wi-Fi.",
   "rede.wifiErroNaoConectou": "O Wi-Fi não conectou nessa rede. Confira se o roteador do celular está ligado e perto do PC.",
+  "rede.wifiErroSemEndereco": "O Wi-Fi entrou na rede, mas o celular não entregou endereço. Desligue e ligue o roteador do celular e tente de novo.",
   "rede.wifiErroIsolar": "O Windows não deixou isolar a placa. Sem isso o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
   "rede.wifiErroIsolarItens": "O Windows não deixou isolar a placa (faltou: {itens}). Sem isso o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
   "rede.wifiErroCancelado": "A permissão do Windows foi recusada. Sem ela o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",

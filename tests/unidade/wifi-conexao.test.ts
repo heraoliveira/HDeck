@@ -123,7 +123,8 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
 
   it('RN-194: perfil do HDeck em modo manual (o Windows nunca conecta sozinho), com a senha escapada', () => {
     const x = perfilWifi('A&B "casa"', 'wpa2', 'se<nh>a1')
-    expect(x).toContain('<name>HDeck-A&amp;B &quot;casa&quot;</name>')
+    // O nome do perfil é o da própria rede (é o que o Windows mostra na lista de redes).
+    expect(x).toContain('<name>A&amp;B &quot;casa&quot;</name>')
     expect(x).toContain(`<hex>${Buffer.from('A&B "casa"').toString('hex').toUpperCase()}</hex>`)
     expect(x).toContain('<connectionMode>manual</connectionMode>')
     expect(x).toContain('<authentication>WPA2PSK</authentication>')
@@ -222,7 +223,10 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     const arquivo = /filename="(.+)"/.exec(add.args[3]!)![1]!
     await expect(readFile(arquivo)).rejects.toThrow()
     const conectar = t.chamadas.find((x) => x.args[1] === 'connect')!
-    expect(conectar.args).toEqual(['wlan', 'connect', 'name="HDeck-HERA"', 'interface="Wi-Fi"'])
+    expect(conectar.args).toEqual(['wlan', 'connect', 'name="HERA"', 'interface="Wi-Fi"'])
+    // Antes de gravar, sai o perfil antigo da rede (o da pessoa e o "HDeck-HERA" de antes).
+    const apagados = t.chamadas.filter((x) => x.args[1] === 'delete').map((x) => x.args[3])
+    expect(apagados).toEqual(['name="HERA"', 'name="HDeck-HERA"'])
 
     // Sem senha: usa o perfil do HDeck já gravado.
     const sem = montar({})
@@ -273,5 +277,48 @@ describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () 
     const d = montar({})
     await d.c.desconectar('Wi-Fi')
     expect(d.chamadas.at(-1)?.args).toEqual(['wlan', 'disconnect', 'interface="Wi-Fi"'])
+  })
+})
+
+describe('RN-194 · placa na rede, mas sem endereço', () => {
+  it('RN-194: pede endereço de novo ao celular (ipconfig /renew) e conecta quando ele chega', async () => {
+    const chamadas: string[][] = []
+    let endereco: string | null = null
+    const c = new ConexaoWifi({
+      esperarMs: 3000,
+      ssid: async () => 'HERA',
+      endereco: () => endereco,
+      rodar: async (programa, args) => {
+        chamadas.push([programa, ...args])
+        if (programa === 'ipconfig') endereco = '10.24.1.7'
+        return ''
+      },
+    })
+    await c.conectar('Wi-Fi', 'HERA', null)
+    expect(chamadas).toContainEqual(['ipconfig', '/renew', 'Wi-Fi'])
+  })
+
+  it('RN-194: na rede sem endereço até o fim, avisa que o celular não entregou endereço e grava o diagnóstico', async () => {
+    const { mkdtemp, readFile: ler } = await import('node:fs/promises')
+    const { tmpdir: tmp } = await import('node:os')
+    const { join: juntar } = await import('node:path')
+    const registro = juntar(await mkdtemp(juntar(tmp(), 'hdeck-wifi-')), 'wifi.log')
+    const renovacoes: string[] = []
+    const c = new ConexaoWifi({
+      esperarMs: 1500,
+      registro,
+      ssid: async () => 'HERA',
+      endereco: () => null,
+      rodar: async (programa) => {
+        if (programa === 'ipconfig') renovacoes.push(programa)
+        if (programa === 'powershell') return 'Estado : conectado\nIPv4 : 169.254.10.2'
+        return ''
+      },
+    })
+    await expect(c.conectar('Wi-Fi', 'HERA', null)).rejects.toMatchObject({ codigo: 'semEndereco' })
+    expect(renovacoes).toHaveLength(2)
+    expect(await ler(registro, 'utf8')).toContain('169.254.10.2')
+    // Sem arquivo de registro, o diagnóstico não faz nada.
+    await new ConexaoWifi({ ssid: async () => '', endereco: () => null }).diagnosticar('Wi-Fi', 'x')
   })
 })

@@ -61,6 +61,7 @@ const ERROS_WIFI: Record<string, ChaveTexto> = {
   localizacao: 'rede.wifiErroLocalizacao',
   senha: 'rede.wifiErroSenha',
   naoConectou: 'rede.wifiErroNaoConectou',
+  semEndereco: 'rede.wifiErroSemEndereco',
   isolar: 'rede.wifiErroIsolar',
   cancelado: 'rede.wifiErroCancelado',
   semWifi: 'rede.wifiErroSemWifi',
