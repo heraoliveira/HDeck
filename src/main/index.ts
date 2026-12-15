@@ -301,7 +301,7 @@ async function iniciar(): Promise<void> {
       return vigiaWifi.ssidDe(placa)
     },
     endereco: enderecoDaPlaca,
-    registro: join(pastaDados, 'logs', 'wifi-isolar.log'),
+    registro: join(pastaDados, 'logs', 'wifi.log'),
   })
   const tentativasWifi = new Map<string, number>()
   /** RN-194: placa Wi-Fi de grupo fora da rede dele (caiu, ou o Windows trocou): o HDeck conecta de novo. */
@@ -861,10 +861,14 @@ async function iniciar(): Promise<void> {
       cofre.definirSegredo(`proxy:${e.id}`, '')
       return m.definirRedeGrupo(e.id, null, null)
     },
-    'grupos.placas': () =>
-      Object.entries(networkInterfaces())
-        .map(([nome, ends]) => {
-          const v4 = ends?.find((x) => x.family === 'IPv4' && !x.internal)
+    'grupos.placas': async () => {
+      await lerWifiAgora()
+      const ends = networkInterfaces()
+      // O Windows não lista para os programas a placa sem conexão: o Wi-Fi desligado de rede vem do netsh.
+      const nomes = new Set([...Object.keys(ends), ...vigiaWifi.placas.keys()])
+      return [...nomes]
+        .map((nome) => {
+          const v4 = ends[nome]?.find((x) => x.family === 'IPv4' && !x.internal)
           const ssid = vigiaWifi.ssidDe(nome)
           return {
             nome,
@@ -873,7 +877,8 @@ async function iniciar(): Promise<void> {
             ssid: ssid || null,
           }
         })
-        .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome)),
+        .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome))
+    },
     'grupos.redeFalhas': (e) => redes.falhas(e.id),
     'grupos.wifiRedes': async (e) => {
       try {
