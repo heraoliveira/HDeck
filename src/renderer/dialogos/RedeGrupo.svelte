@@ -31,31 +31,111 @@ let resultadoPlaca: { ok: boolean; texto: string } | null = $state(null)
 async function lerPlacas() {
   placas = (await tentar<'grupos.placas', Placa[]>('grupos.placas', {})) ?? []
 }
+let placaSalva: string | null | undefined
 $effect(() => {
-  placaEscolhida = g?.rede.placa ?? ''
+  // Só quando a placa guardada muda (o estado chega a cada poucos segundos e não pode desfazer a escolha).
+  const salva = g?.rede.placa ?? null
+  if (salva === placaSalva) return
+  placaSalva = salva
+  placaEscolhida = salva ?? ''
   void lerPlacas()
 })
 
-/** RN-193: a placa escolhida vale na hora (as contas do grupo abrem de novo por ela). */
-async function trocarPlaca() {
-  ocupado = true
+const placaAtual = $derived(placas.find((p) => p.nome === placaEscolhida))
+/** RN-194: placa Wi-Fi escolhida: o grupo escolhe a rede e o HDeck conecta (a placa não vale sozinha). */
+const ehWifi = $derived(
+  !!placaEscolhida && (placaAtual?.wifi ?? (g?.rede.placa === placaEscolhida && !!g?.rede.wifi)),
+)
+
+type Seguranca = 'aberta' | 'wpa' | 'wpa2' | 'wpa3'
+type RedeWifi = { ssid: string; sinal: number; seguranca: Seguranca }
+let redesWifi = $state<RedeWifi[] | null>(null)
+let ssidEscolhido = $state('')
+let senhaWifi = $state('')
+let procurando = $state(false)
+const redeEscolhida = $derived(redesWifi?.find((r) => r.ssid === ssidEscolhido))
+/** O HDeck já guardou a senha desta rede (o grupo já está nela). */
+const senhaGuardada = $derived(!!ssidEscolhido && g?.rede.wifi === ssidEscolhido)
+
+const ERROS_WIFI: Record<string, ChaveTexto> = {
+  localizacao: 'rede.wifiErroLocalizacao',
+  senha: 'rede.wifiErroSenha',
+  naoConectou: 'rede.wifiErroNaoConectou',
+  isolar: 'rede.wifiErroIsolar',
+  cancelado: 'rede.wifiErroCancelado',
+  semWifi: 'rede.wifiErroSemWifi',
+  wifiDesconectado: 'rede.wifiDesconectado',
+  wifiDesconhecido: 'rede.wifiDesconhecido',
+}
+
+async function procurarRedes() {
+  if (!placaEscolhida) return
+  procurando = true
   resultadoPlaca = null
+  const r = await tentar<'grupos.wifiRedes', { ok: boolean; erro?: string; redes: RedeWifi[] }>(
+    'grupos.wifiRedes',
+    { placa: placaEscolhida },
+  )
+  procurando = false
+  redesWifi = r?.redes ?? []
+  if (r && !r.ok)
+    resultadoPlaca = { ok: false, texto: t(ERROS_WIFI[r.erro ?? ''] ?? 'rede.wifiErroNaoConectou') }
+  if (!ssidEscolhido || !redesWifi.some((x) => x.ssid === ssidEscolhido))
+    ssidEscolhido = g?.rede.wifi ?? placaAtual?.ssid ?? redesWifi[0]?.ssid ?? ''
+}
+
+function aoEscolherPlaca() {
+  resultadoPlaca = null
+  if (ehWifi) {
+    // Wi-Fi: espera a rede ser escolhida.
+    ssidEscolhido = g?.rede.placa === placaEscolhida ? (g?.rede.wifi ?? '') : ''
+    void procurarRedes()
+  } else void trocarPlaca()
+}
+
+/** RN-193: a placa escolhida vale na hora (as contas do grupo abrem de novo por ela). */
+async function trocarPlaca(wifi?: { ssid: string; senha: string | null; seguranca?: Seguranca }) {
+  ocupado = true
+  resultadoPlaca = wifi ? { ok: true, texto: t('rede.wifiConectando') } : null
   const r = await tentar<'grupos.placaDefinir', RespTeste>('grupos.placaDefinir', {
     id: grupoId,
     placa: placaEscolhida || null,
+    ...(wifi ? { wifi } : {}),
   })
   ocupado = false
-  if (r?.erro === 'wifiDesconectado' || r?.erro === 'wifiDesconhecido') {
+  if (r?.erro === 'wifiOcupada') {
+    resultadoPlaca = { ok: false, texto: t('rede.wifiOcupada', { grupo: r.detalhe ?? '' }) }
+  } else if (r && !r.ok && r.erro && ERROS_WIFI[r.erro]) {
+    resultadoPlaca = { ok: false, texto: t(ERROS_WIFI[r.erro]!) }
+    if (!wifi) placaEscolhida = g?.rede.placa ?? ''
+  } else if (r?.saida) {
     resultadoPlaca = {
-      ok: false,
-      texto: t(r.erro === 'wifiDesconectado' ? 'rede.wifiDesconectado' : 'rede.wifiDesconhecido'),
+      ok: true,
+      texto: `${wifi ? `${t('rede.wifiConectado')}. ` : ''}${textoSaida(r.saida)}`,
     }
-    placaEscolhida = g?.rede.placa ?? ''
-  } else if (r?.saida) resultadoPlaca = { ok: true, texto: textoSaida(r.saida) }
-  else if (placaEscolhida)
+    senhaWifi = ''
+  } else if (placaEscolhida && r?.ok)
     resultadoPlaca = { ok: false, texto: `${t('rede.placaSemRede')}${r?.detalhe ? ` (${r.detalhe})` : ''}` }
   void lerPlacas()
 }
+
+function conectarWifi() {
+  if (!ssidEscolhido) return
+  void trocarPlaca({
+    ssid: ssidEscolhido,
+    // Em branco com a senha já guardada = usa a guardada.
+    senha: senhaWifi || !senhaGuardada ? senhaWifi : null,
+    ...(redeEscolhida ? { seguranca: redeEscolhida.seguranca } : {}),
+  })
+}
+
+$effect(() => {
+  // Abriu com o grupo já num Wi-Fi: mostra as redes.
+  if (ehWifi && redesWifi === null && !procurando) {
+    ssidEscolhido = g?.rede.wifi ?? ''
+    void procurarRedes()
+  }
+})
 
 $effect(() => {
   // Preenche com o proxy guardado ao abrir (uma vez).
@@ -202,7 +282,7 @@ async function remover() {
       <strong>{t('rede.placaTitulo')}</strong>
       <p class="pequeno muted">{t('rede.placaExplica')}</p>
       <div class="linha">
-        <select class="campo cresce" bind:value={placaEscolhida} disabled={ocupado} onchange={trocarPlaca}>
+        <select class="campo cresce" bind:value={placaEscolhida} disabled={ocupado} onchange={aoEscolherPlaca}>
           <option value="">{t('rede.placaPadrao')}</option>
           {#each placas as p (p.nome)}
             <option value={p.nome}>{p.nome}{p.ssid ? ` (Wi-Fi “${p.ssid}”)` : p.wifi ? ' (Wi-Fi)' : ''} · {p.ip ?? t('rede.placaDesconectada')}</option>
@@ -213,6 +293,33 @@ async function remover() {
         </select>
         <button class="botao" type="button" disabled={ocupado} onclick={lerPlacas}>{t('rede.placaAtualizar')}</button>
       </div>
+      {#if ehWifi}
+        <div class="wifi">
+          <strong class="pequeno">{t('rede.wifiRede')}</strong>
+          <p class="pequeno muted">{t('rede.wifiExplica')}</p>
+          <div class="linha">
+            <select class="campo cresce" bind:value={ssidEscolhido} disabled={ocupado || procurando}>
+              {#if !redesWifi?.length}
+                <option value={ssidEscolhido}>{procurando ? t('rede.wifiProcurando') : ssidEscolhido || t('rede.wifiEscolha')}</option>
+              {/if}
+              {#each redesWifi ?? [] as r (r.ssid)}
+                <option value={r.ssid}>{r.ssid} · {r.sinal}%{r.seguranca === 'aberta' ? ` · ${t('rede.wifiAberta')}` : ''}</option>
+              {/each}
+            </select>
+            <button class="botao" type="button" disabled={ocupado || procurando} onclick={procurarRedes}>{t('rede.wifiProcurar')}</button>
+          </div>
+          {#if redesWifi && !redesWifi.length && !procurando}<p class="pequeno muted">{t('rede.wifiNenhuma')}</p>{/if}
+          {#if redeEscolhida?.seguranca !== 'aberta'}
+            <label>
+              {t('rede.wifiSenha')}
+              <input class="campo" type="password" bind:value={senhaWifi} autocomplete="new-password" placeholder={senhaGuardada ? t('rede.wifiSenhaGuardada') : ''} />
+            </label>
+          {/if}
+          <div class="linha">
+            <button class="botao primario" type="button" disabled={ocupado || !ssidEscolhido || (!senhaWifi && !senhaGuardada && redeEscolhida?.seguranca !== 'aberta')} onclick={conectarWifi}>{t('rede.wifiConectar')}</button>
+          </div>
+        </div>
+      {/if}
       {#if g.rede.placa && g.rede.wifi}
         <div class="estado com-proxy pequeno">{t('rede.wifiPreso', { placa: g.rede.placa, rede: g.rede.wifi })}</div>
       {/if}
@@ -328,6 +435,14 @@ async function remover() {
   }
   .cresce {
     flex: 1;
+  }
+  .wifi {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--raio-s);
+    border: 1px solid var(--borda);
   }
   .falhas {
     max-height: 140px;

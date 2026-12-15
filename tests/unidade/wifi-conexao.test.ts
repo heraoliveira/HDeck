@@ -1,0 +1,241 @@
+import { readFile } from 'node:fs/promises'
+import { describe, expect, it } from 'vitest'
+import {
+  ConexaoWifi,
+  ErroWifi,
+  lerMetricas,
+  lerRedesVisiveis,
+  METRICA_ISOLADA,
+  perfilWifi,
+  scriptIsolar,
+} from '../../src/main/adaptadores/node/wifi-conexao.ts'
+
+const REDES_PT = `
+Nome da interface : Wi-Fi
+Há 4 redes visíveis no momento.
+
+SSID 1 : HERA
+    Tipo de rede            : Infraestrutura
+    Autenticação            : WPA2-Personal
+    Criptografia            : CCMP
+    BSSID 1                 : aa:bb:cc:dd:ee:01
+         Sinal              : 62%
+         Tipo de rádio      : 802.11ac
+    BSSID 2                 : aa:bb:cc:dd:ee:02
+         Sinal              : 81%
+
+SSID 2 : brisa-2285772
+    Autenticação            : WPA2-Personal
+         Sinal              : 40%
+
+SSID 3 :
+    Autenticação            : WPA2-Personal
+         Sinal              : 99%
+
+SSID 4 : Café
+    Autenticação            : Aberta
+    Criptografia            : Nenhum
+         Sinal              : 20%
+
+SSID 5 : Casa 6E
+    Authentication          : WPA3-Personal
+    Authentication          : WPA2-Personal
+         Signal             : 40%
+`
+
+const METRICAS = `
+Idx     Met         MTU          Estado               Nome
+---  ----------  ----------  ------------  ---------------------------
+  1          75  4294967295  connected     Loopback Pseudo-Interface 1
+ 12          25        1500  connected     Ethernet
+ 18          35        1500  disconnected  Wi-Fi
+`
+
+type Chamada = { programa: string; args: string[] }
+
+function montar(opcoes: {
+  metrica?: number
+  elevar?: () => void
+  redes?: string
+  ssidDepois?: string
+  conectar?: () => void
+}) {
+  const chamadas: Chamada[] = []
+  let metrica = opcoes.metrica ?? 35
+  let ssid = ''
+  let perfil = ''
+  const c = new ConexaoWifi({
+    esperarMs: 300,
+    ssid: async (placa) => (placa === 'Wi-Fi' ? ssid : undefined),
+    endereco: () => (ssid ? '192.168.43.10' : null),
+    rodar: async (programa, args) => {
+      chamadas.push({ programa, args })
+      if (programa === 'powershell') {
+        opcoes.elevar?.()
+        metrica = METRICA_ISOLADA
+        return ''
+      }
+      const cmd = args.slice(0, 3).join(' ')
+      if (cmd === 'interface ipv4 show') return METRICAS.replace(/ 35 /, ` ${metrica} `)
+      if (cmd === 'wlan show networks') return opcoes.redes ?? REDES_PT
+      if (cmd === 'wlan add profile') {
+        const arq = /filename="(.+)"/.exec(args[3]!)![1]!
+        perfil = await readFile(arq, 'utf8')
+        return ''
+      }
+      if (cmd.startsWith('wlan connect')) {
+        opcoes.conectar?.()
+        ssid = opcoes.ssidDepois ?? 'HERA'
+        return ''
+      }
+      return ''
+    },
+  })
+  return { c, chamadas, perfil: () => perfil }
+}
+
+describe('RN-194 · o HDeck conecta o Wi-Fi do grupo sem o PC sair do cabo', () => {
+  it('RN-194: lista as redes ao alcance com o melhor sinal e a segurança (Windows em português e em inglês)', () => {
+    expect(lerRedesVisiveis(REDES_PT)).toEqual([
+      { ssid: 'HERA', sinal: 81, seguranca: 'wpa2' },
+      { ssid: 'brisa-2285772', sinal: 40, seguranca: 'wpa2' },
+      { ssid: 'Casa 6E', sinal: 40, seguranca: 'wpa3' },
+      { ssid: 'Café', sinal: 20, seguranca: 'aberta' },
+    ])
+    expect(lerRedesVisiveis('SSID 1 : Velha\n  Authentication : WPA-Personal\n  Signal : 5%')).toEqual([
+      { ssid: 'Velha', sinal: 5, seguranca: 'wpa' },
+    ])
+    expect(lerRedesVisiveis('')).toEqual([])
+  })
+
+  it('RN-194: perfil do HDeck em modo manual (o Windows nunca conecta sozinho), com a senha escapada', () => {
+    const x = perfilWifi('A&B "casa"', 'wpa2', 'se<nh>a1')
+    expect(x).toContain('<name>HDeck-A&amp;B &quot;casa&quot;</name>')
+    expect(x).toContain(`<hex>${Buffer.from('A&B "casa"').toString('hex').toUpperCase()}</hex>`)
+    expect(x).toContain('<connectionMode>manual</connectionMode>')
+    expect(x).toContain('<authentication>WPA2PSK</authentication>')
+    expect(x).toContain('<keyMaterial>se&lt;nh&gt;a1</keyMaterial>')
+    const aberta = perfilWifi('Café', 'aberta', '')
+    expect(aberta).toContain('<authentication>open</authentication><encryption>none</encryption>')
+    expect(aberta).not.toContain('sharedKey')
+    expect(perfilWifi('x', 'wpa3', '12345678')).toContain('WPA3SAE')
+    expect(perfilWifi('x', 'wpa', '12345678')).toContain('<authentication>WPAPSK<')
+  })
+
+  it('RN-194: isolar põe a rota da placa por último, tira IPv6 e DNS e impede o Windows de derrubar o Wi-Fi', () => {
+    expect(lerMetricas(METRICAS)).toEqual(
+      new Map([
+        ['Loopback Pseudo-Interface 1', 75],
+        ['Ethernet', 25],
+        ['Wi-Fi', 35],
+      ]),
+    )
+    const s = scriptIsolar("Wi-Fi d'Hera")
+    expect(s).toContain(
+      `-InterfaceAlias 'Wi-Fi d''Hera' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
+    )
+    expect(s).toContain('ms_tcpip6')
+    expect(s).toContain('address=none')
+    expect(s).toContain('fMinimizeConnections -Type DWord -Value 0')
+  })
+
+  it('RN-194: pede o administrador só quando a placa ainda não está isolada; recusa ou falha não deixa conectar', async () => {
+    const ja = montar({ metrica: METRICA_ISOLADA })
+    await ja.c.isolar('Wi-Fi')
+    expect(ja.chamadas.some((x) => x.programa === 'powershell')).toBe(false)
+
+    const nova = montar({})
+    expect(await nova.c.isolada('Wi-Fi')).toBe(false)
+    await nova.c.isolar('Wi-Fi')
+    expect(nova.chamadas.filter((x) => x.programa === 'powershell')).toHaveLength(1)
+    expect(await nova.c.isolada('Wi-Fi')).toBe(true)
+
+    const recusou = new ConexaoWifi({
+      ssid: async () => '',
+      endereco: () => null,
+      rodar: async (p) => {
+        if (p === 'powershell') throw new Error('A operação foi cancelada pelo usuário.')
+        return METRICAS
+      },
+    })
+    await expect(recusou.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'cancelado' })
+    const naoMudou = new ConexaoWifi({
+      ssid: async () => '',
+      endereco: () => null,
+      rodar: async () => METRICAS,
+    })
+    await expect(naoMudou.isolar('Wi-Fi')).rejects.toMatchObject({ codigo: 'isolar' })
+    const semNetsh = new ConexaoWifi({
+      ssid: async () => '',
+      endereco: () => null,
+      rodar: async () => {
+        throw new Error('sem netsh')
+      },
+    })
+    expect(await semNetsh.isolada('Wi-Fi')).toBe(false)
+  })
+
+  it('RN-194: conecta com a senha num perfil do HDeck (arquivo apagado) e espera a placa ganhar endereço', async () => {
+    const t = montar({})
+    await t.c.conectar('Wi-Fi', 'HERA', 'senha-do-celular')
+    expect(t.perfil()).toContain('<keyMaterial>senha-do-celular</keyMaterial>')
+    expect(t.perfil()).toContain('WPA2PSK')
+    const add = t.chamadas.find((x) => x.args[1] === 'add')!
+    expect(add.args).toContain('interface="Wi-Fi"')
+    expect(add.args).toContain('user=current')
+    const arquivo = /filename="(.+)"/.exec(add.args[3]!)![1]!
+    await expect(readFile(arquivo)).rejects.toThrow()
+    const conectar = t.chamadas.find((x) => x.args[1] === 'connect')!
+    expect(conectar.args).toEqual(['wlan', 'connect', 'name="HDeck-HERA"', 'interface="Wi-Fi"'])
+
+    // Sem senha: usa o perfil do HDeck já gravado.
+    const sem = montar({})
+    await sem.c.conectar('Wi-Fi', 'HERA', null)
+    expect(sem.chamadas.some((x) => x.args[1] === 'add')).toBe(false)
+  })
+
+  it('RN-194: senha curta, rede que não conecta, placa que não é Wi-Fi e rede sem perfil viram erro', async () => {
+    await expect(montar({}).c.conectar('Wi-Fi', 'HERA', '123', 'wpa2')).rejects.toMatchObject({
+      codigo: 'senha',
+    })
+    await expect(
+      montar({ ssidDepois: 'brisa-2285772' }).c.conectar('Wi-Fi', 'HERA', null),
+    ).rejects.toMatchObject({
+      codigo: 'naoConectou',
+    })
+    await expect(montar({}).c.conectar('Ethernet', 'HERA', null)).rejects.toMatchObject({ codigo: 'semWifi' })
+    await expect(montar({}).c.conectar('Wi-Fi', 'a"b', null)).rejects.toBeInstanceOf(ErroWifi)
+    const semPerfil = montar({
+      conectar: () => {
+        throw new Error('Não há nenhum perfil atribuído à interface especificada.')
+      },
+    })
+    await expect(semPerfil.c.conectar('Wi-Fi', 'HERA', null)).rejects.toMatchObject({ codigo: 'senha' })
+    // Rede aberta não pede senha.
+    await expect(
+      montar({ ssidDepois: 'Café' }).c.conectar('Wi-Fi', 'Café', '', 'aberta'),
+    ).resolves.toBeUndefined()
+  })
+
+  it('RN-194: sem a Localização do Windows ligada, avisa em vez de dizer que não há redes; desconecta ao sair', async () => {
+    const t = montar({
+      redes:
+        'Os comandos do shell de rede precisam de permissão de localização para acessar informações de WLAN.',
+    })
+    await expect(t.c.redes('Wi-Fi')).rejects.toMatchObject({ codigo: 'localizacao' })
+    expect(
+      await montar({ redes: 'Nome da interface : Wi-Fi\nHá 0 redes visíveis no momento.' }).c.redes('Wi-Fi'),
+    ).toEqual([])
+    const erro = new ConexaoWifi({
+      ssid: async () => '',
+      endereco: () => null,
+      rodar: async () => {
+        throw new Error('requires location permission')
+      },
+    })
+    await expect(erro.redes('Wi-Fi')).rejects.toMatchObject({ codigo: 'localizacao' })
+    const d = montar({})
+    await d.c.desconectar('Wi-Fi')
+    expect(d.chamadas.at(-1)?.args).toEqual(['wlan', 'disconnect', 'interface="Wi-Fi"'])
+  })
+})

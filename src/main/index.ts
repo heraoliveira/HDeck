@@ -51,9 +51,10 @@ import { Cofre } from './adaptadores/node/cofre.ts'
 import { ConfigArquivo } from './adaptadores/node/config-arquivo.ts'
 import { ClienteHttpFetch } from './adaptadores/node/http.ts'
 import { criarLog } from './adaptadores/node/log.ts'
-import { PARECE_WIFI } from './adaptadores/node/ponte-proxy.ts'
+import { enderecoDaPlaca, PARECE_WIFI } from './adaptadores/node/ponte-proxy.ts'
 import { RedesDosGrupos } from './adaptadores/node/redes.ts'
 import { VigiaWifi } from './adaptadores/node/wifi.ts'
+import { ConexaoWifi, ErroWifi } from './adaptadores/node/wifi-conexao.ts'
 import { Atualizador } from './adaptadores/updater.ts'
 import { ClienteMotor } from './adaptadores/webview2/cliente-motor.ts'
 import { apagarParticoesAntigas, FabricaPaginasWebView2 } from './adaptadores/webview2/pagina-webview2.ts'
@@ -289,6 +290,35 @@ async function iniciar(): Promise<void> {
   // ---------- Rede e dispositivo de cada grupo (RN-190 a RN-192, ADR 0017) ----------
   // RN-193: em que rede Wi-Fi cada placa está (grupo preso a um Wi-Fi só sai por ele, nessa rede).
   const vigiaWifi = new VigiaWifi()
+  /** Lê as redes Wi-Fi agora; se alguma placa mudou de rede, os grupos presos a ela ficam sabendo. */
+  async function lerWifiAgora(): Promise<void> {
+    if (await vigiaWifi.atualizar()) redes.redeWifiMudou()
+  }
+  // RN-194: o HDeck conecta a placa Wi-Fi na rede do grupo (o PC continua no cabo).
+  const conexaoWifi = new ConexaoWifi({
+    ssid: async (placa) => {
+      await lerWifiAgora()
+      return vigiaWifi.ssidDe(placa)
+    },
+    endereco: enderecoDaPlaca,
+  })
+  const tentativasWifi = new Map<string, number>()
+  /** RN-194: placa Wi-Fi de grupo fora da rede dele (caiu, ou o Windows trocou): o HDeck conecta de novo. */
+  async function manterWifi(): Promise<void> {
+    if (process.platform !== 'win32' || saindo) return
+    for (const g of armazem.listarGrupos()) {
+      const { placa, wifi } = g.rede
+      if (!placa || !wifi || vigiaWifi.ssidDe(placa) === wifi) continue
+      if (Date.now() - (tentativasWifi.get(placa) ?? 0) < 30_000) continue
+      tentativasWifi.set(placa, Date.now())
+      await conexaoWifi
+        .conectar(placa, wifi, null)
+        .then(() => log.info('Wi-Fi do grupo conectado de novo', { grupo: g.id, placa }))
+        .catch((e: unknown) => log.aviso('o Wi-Fi do grupo não reconectou', { grupo: g.id, erro: String(e) }))
+    }
+  }
+  const relogioWifi = setInterval(() => void manterWifi(), 15_000)
+  relogioWifi.unref?.()
   const redes = new RedesDosGrupos({
     log,
     ssid: (placa) => vigiaWifi.ssidDe(placa),
@@ -619,7 +649,16 @@ async function iniciar(): Promise<void> {
     m.encerrar()
     await cliente.encerrar()
     vigiaWifi.parar()
+    clearInterval(relogioWifi)
     await redes.pararTodas()
+    // RN-194: o Wi-Fi dos grupos é só do HDeck: fechado o HDeck, a placa desconecta.
+    const placasWifi = new Set(
+      armazem
+        .listarGrupos()
+        .filter((g) => g.rede.placa && g.rede.wifi)
+        .map((g) => g.rede.placa as string),
+    )
+    await Promise.all([...placasWifi].map((p) => conexaoWifi.desconectar(p)))
     bandeja.destruir()
     armazem.fechar()
     app.quit()
@@ -835,15 +874,52 @@ async function iniciar(): Promise<void> {
         })
         .filter((p) => !/loopback|vethernet|virtualbox|vmware|hyper-v|bluetooth/i.test(p.nome)),
     'grupos.redeFalhas': (e) => redes.falhas(e.id),
+    'grupos.wifiRedes': async (e) => {
+      try {
+        return { ok: true, redes: await conexaoWifi.redes(e.placa) }
+      } catch (err) {
+        return { ok: false, erro: err instanceof ErroWifi ? err.codigo : 'naoConectou', redes: [] }
+      }
+    },
     'grupos.placaDefinir': async (e) => {
-      // RN-193: placa Wi-Fi fica presa à rede em que está agora; desconectada, não dá para escolher.
-      // Se a rede Wi-Fi mudou agora, os outros grupos presos a uma placa também ficam sabendo.
-      if (await vigiaWifi.atualizar()) redes.redeWifiMudou()
-      const ssid = e.placa ? vigiaWifi.ssidDe(e.placa) : undefined
-      if (e.placa && ssid === '') return { ok: false, erro: 'wifiDesconectado' }
-      // Placa Wi-Fi que o Windows não informou a rede: não dá para prender a ela (RN-193).
-      if (e.placa && ssid === undefined && PARECE_WIFI.test(e.placa))
-        return { ok: false, erro: 'wifiDesconhecido' }
+      await lerWifiAgora()
+      let ssid = e.placa ? vigiaWifi.ssidDe(e.placa) : undefined
+      if (e.placa && e.wifi) {
+        // RN-194: uma placa Wi-Fi só entra numa rede por vez: outro grupo na mesma placa noutra rede, não.
+        const outro = m
+          .listarGrupos()
+          .find(
+            (x) => x.id !== e.id && x.rede.placa === e.placa && x.rede.wifi && x.rede.wifi !== e.wifi?.ssid,
+          )
+        if (outro) return { ok: false, erro: 'wifiOcupada', detalhe: outro.nome }
+        try {
+          // Primeiro isola (o PC nunca passa a sair pelo Wi-Fi); só depois conecta.
+          await conexaoWifi.isolar(e.placa)
+          if (vigiaWifi.ssidDe(e.placa) !== e.wifi.ssid || e.wifi.senha !== null)
+            await conexaoWifi.conectar(e.placa, e.wifi.ssid, e.wifi.senha, e.wifi.seguranca)
+        } catch (err) {
+          log.aviso('o Wi-Fi do grupo não conectou', { grupo: e.id, erro: String(err) })
+          return {
+            ok: false,
+            erro: err instanceof ErroWifi ? err.codigo : 'naoConectou',
+            detalhe: String((err as Error).message ?? err),
+          }
+        }
+        tentativasWifi.delete(e.placa)
+        ssid = e.wifi.ssid
+      } else {
+        // Sem rede escolhida: placa Wi-Fi fica presa à rede em que está agora (RN-193).
+        if (e.placa && ssid === '') return { ok: false, erro: 'wifiDesconectado' }
+        if (e.placa && ssid === undefined && PARECE_WIFI.test(e.placa))
+          return { ok: false, erro: 'wifiDesconhecido' }
+        if (e.placa && ssid) {
+          try {
+            await conexaoWifi.isolar(e.placa)
+          } catch (err) {
+            return { ok: false, erro: err instanceof ErroWifi ? err.codigo : 'isolar' }
+          }
+        }
+      }
       if (!m.definirPlacaGrupo(e.id, e.placa, ssid ?? null)) return { ok: false, erro: 'grupo' }
       const g = m.grupo(e.id)
       if (g) await redes.garantir(g).catch(() => {})
@@ -1167,7 +1243,11 @@ async function iniciar(): Promise<void> {
   principal.on('move', () => fabrica.janelaMoveu())
   // RN-191: a ponte de cada grupo abre antes de qualquer conta: nenhuma conta abre sem a rede do grupo.
   // RN-193: as redes Wi-Fi são lidas antes, para um grupo preso a um Wi-Fi não começar sem saber onde está.
-  await vigiaWifi.iniciar(() => redes.redeWifiMudou())
+  await vigiaWifi.iniciar(() => {
+    redes.redeWifiMudou()
+    void manterWifi()
+  })
+  void manterWifi()
   await Promise.all(
     armazem
       .listarGrupos()

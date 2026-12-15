@@ -1,0 +1,243 @@
+import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/**
+ * RN-194: o HDeck conecta a placa Wi-Fi sozinho na rede do grupo (ex.: o roteador do celular), sem a
+ * pessoa conectar pelo Windows, e deixa essa placa só para os grupos: o PC continua saindo pelo cabo.
+ *
+ * - A rede é conectada com um perfil próprio do HDeck ("HDeck-<rede>"), em modo manual: o Windows nunca
+ *   conecta nela sozinho, só quando o HDeck pede.
+ * - A placa é isolada uma vez (pede a permissão de administrador do Windows): prioridade mínima nas rotas
+ *   (o PC prefere o cabo), sem IPv6 e sem servidores DNS (nada do PC sai por ela sem querer) e o Windows
+ *   não derruba o Wi-Fi por estar no cabo. O HDeck usa a placa presa ao endereço IPv4 dela (RN-193).
+ */
+
+export type Seguranca = 'aberta' | 'wpa' | 'wpa2' | 'wpa3'
+export type RedeVisivel = { ssid: string; sinal: number; seguranca: Seguranca }
+
+/** Roda um programa do Windows e devolve o que ele escreveu (o código de saída diferente de 0 vira erro). */
+export type Rodar = (programa: string, args: string[], tempoMs?: number) => Promise<string>
+
+export class ErroWifi extends Error {
+  constructor(
+    readonly codigo: 'localizacao' | 'senha' | 'naoConectou' | 'isolar' | 'cancelado' | 'semWifi',
+    mensagem: string,
+  ) {
+    super(mensagem)
+  }
+}
+
+/** Prioridade da placa isolada: bem acima da do cabo (o Windows usa a rota de menor número). */
+export const METRICA_ISOLADA = 5000
+
+const NOME_PERFIL = (ssid: string) => `HDeck-${ssid}`
+
+/** Parâmetro do netsh com valor entre aspas (nomes de rede e de placa podem ter espaços). */
+const arg = (chave: string, valor: string) => `${chave}="${valor}"`
+
+/**
+ * Lê `netsh wlan show networks mode=bssid`: as redes ao alcance, o melhor sinal e a segurança de cada uma.
+ * Os rótulos mudam com o idioma do Windows; os valores (WPA2-Personal, 80%) não.
+ */
+export function lerRedesVisiveis(texto: string): RedeVisivel[] {
+  const redes = new Map<string, RedeVisivel>()
+  let atual: RedeVisivel | null = null
+  for (const linha of texto.split(/\r?\n/)) {
+    const ssid = /^\s*SSID\s+\d+\s*:\s?(.*)$/.exec(linha)
+    if (ssid) {
+      const nome = ssid[1]!.trim()
+      // Rede oculta (sem nome) não dá para escolher.
+      atual = nome ? (redes.get(nome) ?? { ssid: nome, sinal: 0, seguranca: 'aberta' }) : null
+      if (atual) redes.set(nome, atual)
+      continue
+    }
+    if (!atual) continue
+    const m = /^\s*[^:]+?\s*:\s?(.*)$/.exec(linha)
+    const valor = m?.[1]?.trim() ?? ''
+    const pct = /^(\d{1,3})\s*%$/.exec(valor)
+    if (pct) atual.sinal = Math.max(atual.sinal, Number(pct[1]))
+    else if (/^WPA3/i.test(valor)) atual.seguranca = 'wpa3'
+    else if (/^WPA2/i.test(valor) && atual.seguranca !== 'wpa3') atual.seguranca = 'wpa2'
+    else if (/^WPA-?(Personal|Pessoal|PSK)/i.test(valor) && atual.seguranca === 'aberta')
+      atual.seguranca = 'wpa'
+  }
+  return [...redes.values()].sort((a, b) => b.sinal - a.sinal || a.ssid.localeCompare(b.ssid))
+}
+
+const xml = (s: string) =>
+  s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!)
+
+/** Perfil de rede Wi-Fi do Windows, em modo manual (o Windows nunca conecta nele sozinho). */
+export function perfilWifi(ssid: string, seguranca: Seguranca, senha: string): string {
+  const hex = Buffer.from(ssid, 'utf8').toString('hex').toUpperCase()
+  const auth = { aberta: 'open', wpa: 'WPAPSK', wpa2: 'WPA2PSK', wpa3: 'WPA3SAE' }[seguranca]
+  const chave =
+    seguranca === 'aberta'
+      ? ''
+      : `<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${xml(senha)}</keyMaterial></sharedKey>`
+  return `<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+<name>${xml(NOME_PERFIL(ssid))}</name>
+<SSIDConfig><SSID><hex>${hex}</hex><name>${xml(ssid)}</name></SSID></SSIDConfig>
+<connectionType>ESS</connectionType>
+<connectionMode>manual</connectionMode>
+<MSM><security><authEncryption><authentication>${auth}</authentication><encryption>${seguranca === 'aberta' ? 'none' : 'AES'}</encryption><useOneX>false</useOneX></authEncryption>${chave}</security></MSM>
+</WLANProfile>
+`
+}
+
+/** Lê a métrica IPv4 de cada placa em `netsh interface ipv4 show interfaces` (colunas: Idx Met MTU Estado Nome). */
+export function lerMetricas(texto: string): Map<string, number> {
+  const r = new Map<string, number>()
+  for (const linha of texto.split(/\r?\n/)) {
+    const m = /^\s*\d+\s+(\d+)\s+\d+\s+\S+\s+(.+?)\s*$/.exec(linha)
+    if (m) r.set(m[2]!, Number(m[1]))
+  }
+  return r
+}
+
+/** Comandos (PowerShell) que isolam a placa: rodam uma vez, como administrador. */
+export function scriptIsolar(placa: string): string {
+  const p = placa.replace(/'/g, "''")
+  return [
+    '$ErrorActionPreference = "Continue"',
+    // O PC só usa a placa se não houver outra: a rota dela fica por último.
+    `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
+    `Set-NetIPInterface -InterfaceAlias '${p}' -AddressFamily IPv6 -AutomaticMetric Disabled -InterfaceMetric ${METRICA_ISOLADA}`,
+    // Sem IPv6 (o HDeck usa só IPv4 nela) e sem DNS (o HDeck resolve por conta própria pela placa).
+    `Disable-NetAdapterBinding -Name '${p}' -ComponentID ms_tcpip6`,
+    `netsh interface ipv4 set dnsservers name="${placa.replace(/"/g, '')}" source=static address=none register=none validate=no`,
+    // O Windows não desconecta o Wi-Fi por estar no cabo.
+    "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Force | Out-Null",
+    "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy' -Name fMinimizeConnections -Type DWord -Value 0",
+  ].join('\n')
+}
+
+/** Conecta e desconecta a placa Wi-Fi nas redes dos grupos (RN-194). */
+export class ConexaoWifi {
+  constructor(
+    private readonly d: {
+      rodar?: Rodar
+      /** SSID atual da placa ('' = desconectada; undefined = não é Wi-Fi). */
+      ssid: (placa: string) => Promise<string | undefined>
+      /** IPv4 da placa (null = ainda sem endereço). */
+      endereco: (placa: string) => string | null
+      esperarMs?: number
+    },
+  ) {}
+
+  private get rodar(): Rodar {
+    return this.d.rodar ?? rodarNoWindows
+  }
+
+  /** Redes Wi-Fi ao alcance da placa. */
+  async redes(placa: string): Promise<RedeVisivel[]> {
+    let texto: string
+    try {
+      texto = await this.rodar('netsh', ['wlan', 'show', 'networks', 'mode=bssid', arg('interface', placa)])
+    } catch (e) {
+      texto = String((e as Error).message ?? e)
+    }
+    const redes = lerRedesVisiveis(texto)
+    // Windows 11: sem a Localização ligada, o Windows não mostra as redes para nenhum programa.
+    if (!redes.length && /locali[zs]a|location/i.test(texto))
+      throw new ErroWifi('localizacao', 'o Windows pede a Localização ligada para mostrar as redes Wi-Fi')
+    return redes
+  }
+
+  /** A placa já está isolada (a rota dela perde para as outras)? */
+  async isolada(placa: string): Promise<boolean> {
+    try {
+      const m = lerMetricas(await this.rodar('netsh', ['interface', 'ipv4', 'show', 'interfaces']))
+      return (m.get(placa) ?? 0) >= METRICA_ISOLADA
+    } catch {
+      return false
+    }
+  }
+
+  /** Isola a placa (uma vez; o Windows pede a permissão de administrador). */
+  async isolar(placa: string): Promise<void> {
+    if (await this.isolada(placa)) return
+    const codificado = Buffer.from(scriptIsolar(placa), 'utf16le').toString('base64')
+    const elevar = [
+      '$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden',
+      `-ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${codificado}'`,
+      '; exit $p.ExitCode',
+    ].join(' ')
+    try {
+      await this.rodar('powershell', ['-NoProfile', '-NonInteractive', '-Command', elevar], 120_000)
+    } catch (e) {
+      const txt = String((e as Error).message ?? e)
+      // Recusou na janela do Windows ("A operação foi cancelada pelo usuário").
+      if (/cancel/i.test(txt)) throw new ErroWifi('cancelado', 'a permissão do Windows foi recusada')
+    }
+    if (!(await this.isolada(placa)))
+      throw new ErroWifi('isolar', `o Windows não deixou isolar a placa "${placa}"`)
+  }
+
+  /**
+   * Conecta a placa na rede. Com senha, grava (ou troca) o perfil do HDeck; sem senha, usa o perfil do
+   * HDeck já gravado. Espera a placa ganhar endereço.
+   */
+  async conectar(placa: string, ssid: string, senha: string | null, seguranca?: Seguranca): Promise<void> {
+    if (!ssid || /["\r\n]/.test(ssid)) throw new ErroWifi('naoConectou', 'nome de rede Wi-Fi inválido')
+    if ((await this.d.ssid(placa)) === undefined)
+      throw new ErroWifi('semWifi', `a placa "${placa}" não é Wi-Fi`)
+    if (senha !== null) {
+      const seg = seguranca ?? (await this.redes(placa)).find((r) => r.ssid === ssid)?.seguranca ?? 'wpa2'
+      if (seg !== 'aberta' && (senha.length < 8 || senha.length > 63))
+        throw new ErroWifi('senha', 'a senha do Wi-Fi tem de 8 a 63 caracteres')
+      const arquivo = join(tmpdir(), `hdeck-wifi-${randomBytes(6).toString('hex')}.xml`)
+      await writeFile(arquivo, perfilWifi(ssid, seg, senha), { mode: 0o600 })
+      try {
+        await this.rodar('netsh', [
+          'wlan',
+          'add',
+          'profile',
+          arg('filename', arquivo),
+          arg('interface', placa),
+          'user=current',
+        ])
+      } finally {
+        await unlink(arquivo).catch(() => {})
+      }
+    }
+    try {
+      await this.rodar('netsh', ['wlan', 'connect', arg('name', NOME_PERFIL(ssid)), arg('interface', placa)])
+    } catch (e) {
+      // Sem perfil do HDeck para esta rede: é preciso a senha.
+      throw new ErroWifi('senha', String((e as Error).message ?? e))
+    }
+    const ate = Date.now() + (this.d.esperarMs ?? 25_000)
+    while (Date.now() < ate) {
+      if ((await this.d.ssid(placa)) === ssid && this.d.endereco(placa)) return
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    throw new ErroWifi('naoConectou', `o Wi-Fi não conectou na rede "${ssid}" (senha certa? celular perto?)`)
+  }
+
+  async desconectar(placa: string): Promise<void> {
+    await this.rodar('netsh', ['wlan', 'disconnect', arg('interface', placa)]).catch(() => '')
+  }
+}
+
+function rodarNoWindows(programa: string, args: string[], tempoMs = 15_000): Promise<string> {
+  if (process.platform !== 'win32') return Promise.reject(new Error('só no Windows'))
+  return new Promise((ok, erro) =>
+    execFile(
+      programa,
+      args,
+      // netsh lê as aspas de chave="valor" do jeito que vêm; o Node não pode reescrevê-las.
+      {
+        windowsHide: true,
+        timeout: tempoMs,
+        encoding: 'latin1',
+        windowsVerbatimArguments: programa === 'netsh',
+      },
+      (e, saida, err) => (e ? erro(new Error(`${String(saida)}\n${String(err)}\n${e.message}`)) : ok(saida)),
+    ),
+  )
+}

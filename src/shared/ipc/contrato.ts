@@ -178,7 +178,23 @@ export const canais = {
   /** RN-191: as últimas conexões do grupo que não abriram (diagnóstico). */
   'grupos.redeFalhas': comId,
   /** RN-193: por qual placa o grupo sai (null = a rota padrão do PC); testa e guarda o IP de saída. */
-  'grupos.placaDefinir': z.object({ id: idSchema, placa: z.string().min(1).max(120).nullable() }).strict(),
+  'grupos.placaDefinir': z
+    .object({
+      id: idSchema,
+      placa: z.string().min(1).max(120).nullable(),
+      /** RN-194: placa Wi-Fi: a rede em que o HDeck conecta (senha null = a do perfil do HDeck já gravado). */
+      wifi: z
+        .object({
+          ssid: z.string().min(1).max(32),
+          senha: z.string().max(63).nullable(),
+          seguranca: z.enum(['aberta', 'wpa', 'wpa2', 'wpa3']).optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+  /** RN-194: redes Wi-Fi ao alcance da placa. */
+  'grupos.wifiRedes': z.object({ placa: z.string().min(1).max(120) }).strict(),
   /** RN-192: o "computador" que o grupo mostra aos sites (texto curto). */
   'grupos.dispositivo': comId,
 
