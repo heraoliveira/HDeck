@@ -4,8 +4,8 @@ import {
   normalizarEstado,
   SEL,
   scriptAtivo,
-  scriptClicar,
-  scriptClicarTexto,
+  scriptCoordenadas,
+  scriptCoordenadasTexto,
   scriptEsc,
   scriptGuiaSeguro,
   scriptLer,
@@ -20,7 +20,11 @@ import {
  * pula para a próxima e conta no resumo.
  */
 
-export type PaginaAuto = { executar<T>(codigo: string, timeoutMs?: number): Promise<T> }
+export type PaginaAuto = {
+  executar<T>(codigo: string, timeoutMs?: number): Promise<T>
+  /** Move o cursor visível do Windows e clica no centro das coordenadas devolvidas pelo script. */
+  clicarFisico?(codigo: string): Promise<boolean>
+}
 
 export type DepsRotina = {
   /** Liga a conta do HDeck se preciso e devolve a página (null = não abriu). */
@@ -351,14 +355,24 @@ export class RotinaPokeAfk {
     )
   }
 
+  /** Clica com o mouse real do Windows; o cursor percorre a tela até o elemento. */
+  private async clicarFisico(codigo: string): Promise<boolean> {
+    if (this.d.parar()) throw new Parada()
+    if (!this.p) await this.abrir()
+    const clicar = this.p?.clicarFisico
+    if (!clicar) throw new ErroRotina('a página não oferece controle físico do mouse')
+    return clicar.call(this.p, codigo)
+  }
+
   /** Clica; com `obrigatorio`, falta do botão vira erro. */
   private async clicar(seletor: string, obrigatorio = true): Promise<boolean> {
-    const ok = await this.exec<boolean>(scriptClicar(seletor))
+    const codigo = scriptCoordenadas(seletor)
+    const ok = await this.clicarFisico(codigo)
     if (!ok && obrigatorio) {
       // O botão pode demorar um pouco a aparecer.
       await this.esperar(
-        async () => (await this.exec<boolean>(scriptClicar(seletor))) || null,
-        `não achou ${seletor}`,
+        async () => (await this.clicarFisico(codigo)) || null,
+        `não achou ou não conseguiu clicar em ${seletor}`,
       )
     }
     if (ok || obrigatorio) await this.d.esperar(this.t.clique)
@@ -366,7 +380,8 @@ export class RotinaPokeAfk {
   }
 
   private async clicarTexto(texto: string): Promise<void> {
-    await this.exec<boolean>(scriptClicarTexto(texto))
+    const codigo = scriptCoordenadasTexto(texto)
+    await this.esperar(async () => (await this.clicarFisico(codigo)) || null, `não achou o botão "${texto}"`)
     await this.d.esperar(this.t.clique)
   }
 
@@ -385,7 +400,7 @@ export class RotinaPokeAfk {
         (await this.exec<boolean>('!!document.querySelector(".modal.open, .modal.mapa-open")'))
       if (!aberta) return
       // O "✕" da faixa da janela; sem ele, Esc.
-      if (!(await this.exec<boolean>(scriptClicar(SEL.fecharJanela)))) await this.exec(scriptEsc())
+      if (!(await this.clicar(SEL.fecharJanela, false))) await this.exec(scriptEsc())
       await this.d.esperar(this.t.clique)
     }
   }
