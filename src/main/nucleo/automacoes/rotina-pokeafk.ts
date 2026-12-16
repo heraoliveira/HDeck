@@ -171,7 +171,8 @@ export class RotinaPokeAfk {
         if (e.captcha) throw new ErroRotina('o jogo pediu verificação humana (captcha): entre uma vez à mão')
         const dados = this.d.login()
         if (!dados) throw new ErroRotina('sem login salvo no HDeck para esta conta (Salvar e-mail e senha)')
-        await this.exec(scriptPreencher(SEL.usuario, nome))
+        // O login do jogo é o usuário salvo (e-mail); sem ele, o nome do treinador.
+        await this.exec(scriptPreencher(SEL.usuario, dados.usuario.trim() || nome))
         await this.exec(scriptPreencher(SEL.senha, dados.senha))
         await this.clicar(SEL.entrar)
         await this.d.esperar(this.t.clique * 3)

@@ -16,6 +16,8 @@ export type OpcoesFalso = {
   rota: Record<string, number>
   /** Contas que pedem senha na troca. */
   pedemSenha?: string[]
+  /** E-mail de login de cada conta (o jogo aceita o e-mail no campo de login). */
+  emails?: Record<string, string>
   /** Começa na tela inicial do site, em "Continuar como <nome>" ou já no jogo. */
   inicio?: { tela: 'site' | 'continuar' | 'jogo'; conta: string }
   /** A rota dessa conta para sozinha no treinador N, nas primeiras X vezes. */
@@ -90,8 +92,11 @@ export class PokeAfkFalso {
       const f = this.doc.querySelector('form.login')!
       const nome = (f.querySelector('input[name="name"]') as HTMLInputElement).value
       const senha = (f.querySelector('input[name="pass"]') as HTMLInputElement).value
-      if (senha === this.o.senha && this.o.contas.includes(nome)) {
-        this.conta = nome
+      const porEmail = Object.entries(this.o.emails ?? {}).find(([, e]) => e === nome)?.[0]
+      // Conta com e-mail só entra pelo e-mail (o nome do treinador é só apelido).
+      const quem = porEmail ?? (this.o.emails?.[nome] ? null : nome)
+      if (quem && senha === this.o.senha && this.o.contas.includes(quem)) {
+        this.conta = quem
         this.tela = 'jogo'
       }
     } else if (at('[data-act="map"]')) this.modal = 'mapa'

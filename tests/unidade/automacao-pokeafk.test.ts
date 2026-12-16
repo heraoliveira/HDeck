@@ -81,8 +81,12 @@ describe('RN-195 · automação diária da PokeAFK', () => {
     expect(resumir(r)).toContain('Hera Quatro: rota 2, caçando')
   })
 
-  it('RN-195: começa sempre na principal: "Continuar como" outra conta entra pela principal com o login salvo', async () => {
-    const { rotina, jogo } = montar({ inicio: { tela: 'continuar', conta: 'Hera Dois' }, rota: {} })
+  it('RN-195: começa sempre na principal: "Continuar como" outra conta entra pela principal com o login salvo (e-mail)', async () => {
+    const { rotina, jogo } = montar({
+      inicio: { tela: 'continuar', conta: 'Hera Dois' },
+      rota: {},
+      emails: { Hera: 'hera@exemplo.com' },
+    })
     const r = await rotina.rodar()
     expect(r.ok).toBe(true)
     expect(r.contas.map((c) => [c.conta, c.rota])).toEqual([
@@ -93,6 +97,14 @@ describe('RN-195 · automação diária da PokeAFK', () => {
     ])
     expect(jogo.log[0]).toBe('caça Hera rota-29')
     expect(resumir(r)).toContain('Hera: sem rota hoje, caçando')
+
+    // Sem usuário salvo, entra pelo nome do treinador.
+    const semUsuario = montar(
+      { inicio: { tela: 'continuar', conta: 'Hera Dois' }, rota: {} },
+      { login: () => ({ usuario: ' ', senha: SENHA }) },
+    )
+    expect((await semUsuario.rotina.rodar()).ok).toBe(true)
+    expect(semUsuario.jogo.log[0]).toBe('caça Hera rota-29')
   })
 
   it('RN-195: já no jogo noutra conta, troca para a principal pelas contas vinculadas antes de começar', async () => {
