@@ -191,19 +191,26 @@ export function normalizarEstado(bruto: unknown): EstadoPokeAfk | null {
   }
 }
 
-/** Clica no primeiro elemento do seletor que estiver visível e habilitado; true se clicou. */
-export function scriptClicar(seletor: string): string {
+/** Devolve o centro do primeiro elemento visível e habilitado, em coordenadas CSS da página. */
+export function scriptCoordenadas(seletor: string): string {
   return `(() => {${BIBLIOTECA}
     const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(ativo);
-    return clicar(el);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
   })()`
 }
 
-/** Clica no botão visível cujo texto é exatamente este (sem diferença de maiúsculas). */
-export function scriptClicarTexto(texto: string): string {
+/** Devolve o centro do botão visível cujo texto é exatamente este. */
+export function scriptCoordenadasTexto(textoAlvo: string): string {
   return `(() => {${BIBLIOTECA}
-    const alvo = ${JSON.stringify(texto.toUpperCase())};
-    return clicar([...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo));
+    const alvo = ${JSON.stringify(textoAlvo.toUpperCase())};
+    const el = [...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
   })()`
 }
 
@@ -239,7 +246,7 @@ export function scriptGuiaSeguro(): string {
     const S = ${JSON.stringify({ card: SEL.cardSeguro, tag: SEL.tagSegura, usar: SEL.usarGuia })};
     const card = [...document.querySelectorAll(S.card)].find((c) => visivel(c) && c.querySelector(S.tag));
     if (!card) return 'semCard';
-    return clicar(card.querySelector(S.usar)) ? 'ok' : 'semBotao';
+    return ativo(card.querySelector(S.usar)) ? 'ok' : 'semBotao';
   })()`
 }
 
