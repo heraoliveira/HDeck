@@ -312,6 +312,7 @@ export class RotinaPokeAfk {
       const r = await this.exec<string>(scriptGuiaSeguro())
       return r === 'ok' ? true : null
     }, 'o card "Mais segura" não apareceu')
+    await this.clicar(SEL.usarGuia)
     const guia = await this.esperar(async () => {
       const g = await this.exec<{ botao: string; ativo: boolean; motivo: string }>(scriptLerGuia())
       return g.botao || g.motivo ? g : null
