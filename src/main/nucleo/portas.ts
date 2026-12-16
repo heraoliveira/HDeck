@@ -82,6 +82,8 @@ export interface PaginaConta {
   existeSeletor(seletor: string): Promise<boolean>
   /** RN-195: roda um script das automações (mundo isolado, como clique da pessoa) e devolve o resultado. */
   executar<T>(codigo: string, timeoutMs?: number): Promise<T>
+  /** Move o cursor real do Windows e clica no centro do alvo retornado pelo script. */
+  clicarFisico?(codigo: string): Promise<boolean>
   /** RN-103: sorteios das lives que o jogo mostra (só lê); null = o jogo não tem sorteios. */
   lerSorteios(): Promise<SorteioLido[] | null>
   /** RN-103: clica no cartão do sorteio (abre a live dele); true se o cartão estava lá. */

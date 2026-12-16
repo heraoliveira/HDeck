@@ -42,7 +42,25 @@ function montar(
   const recargas: number[] = []
   const j = jogo
   const deps: DepsRotina = {
-    pagina: async () => ({ executar: async <T>(codigo: string) => rodarNoDocumento<T>(codigo) }),
+    pagina: async () => ({
+      executar: async <T>(codigo: string) => rodarNoDocumento<T>(codigo),
+      // O teste simula o clique nativo no adaptador; em produção, o motor move o cursor real do Windows.
+      clicarFisico: async (codigo: string) => {
+        const texto = /const alvo = "([^"]*)";/.exec(codigo)?.[1] ?? null
+        const inicio = codigo.indexOf('querySelectorAll(') + 'querySelectorAll('.length
+        const fim = codigo.indexOf(')', inicio)
+        const css = texto === null ? JSON.parse(codigo.slice(inicio, fim)) as string : 'button'
+        const elementos = [...document.querySelectorAll(css)]
+        const el = elementos.find((e) =>
+          !e.hasAttribute('disabled') &&
+          e.getAttribute('aria-disabled') !== 'true' &&
+          (texto === null || (e.textContent ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === texto),
+        )
+        if (!el) return false
+        ;(el as HTMLElement).click()
+        return true
+      },
+    }),
     recarregar: async () => {
       recargas.push(Date.now())
       j.desenhar()

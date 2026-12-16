@@ -105,13 +105,6 @@ const q = (s) => document.querySelector(s);
 const visivel = (el) => !!el && el.isConnected && !el.closest('[hidden],[inert]') && el.getClientRects().length > 0;
 const texto = (el) => (el && el.textContent || '').replace(/\\s+/g, ' ').trim();
 const ativo = (el) => visivel(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
-function clicar(el) {
-  if (!ativo(el)) return false;
-  if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-  for (const tipo of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
-  el.click();
-  return true;
-}
 function preencher(el, valor) {
   if (!el) return false;
   const proto = Object.getPrototypeOf(el);
@@ -191,19 +184,28 @@ export function normalizarEstado(bruto: unknown): EstadoPokeAfk | null {
   }
 }
 
-/** Clica no primeiro elemento do seletor que estiver visível e habilitado; true se clicou. */
-export function scriptClicar(seletor: string): string {
+/** Devolve o centro do primeiro elemento visível e habilitado, em coordenadas CSS da página. */
+export function scriptCoordenadas(seletor: string): string {
   return `(() => {${BIBLIOTECA}
     const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(ativo);
-    return clicar(el);
+    if (!el) return null;
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
   })()`
 }
 
-/** Clica no botão visível cujo texto é exatamente este (sem diferença de maiúsculas). */
-export function scriptClicarTexto(texto: string): string {
+/** Devolve o centro do botão visível cujo texto é exatamente este. */
+export function scriptCoordenadasTexto(textoAlvo: string): string {
   return `(() => {${BIBLIOTECA}
-    const alvo = ${JSON.stringify(texto.toUpperCase())};
-    return clicar([...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo));
+    const alvo = ${JSON.stringify(textoAlvo.toUpperCase())};
+    const el = [...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo);
+    if (!el) return null;
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
   })()`
 }
 
@@ -232,14 +234,14 @@ export function scriptEsc(): string {
 
 /**
  * Mecânicas → Caças: escolhe o card "Mais segura" (mesmo que tenha outra etiqueta junto) e clica em
- * "Usar este guia". 'semCard' = a tela não mostra card seguro; 'ok' = clicou.
+ * "Usar este guia". 'semCard' = a tela não mostra card seguro; 'ok' = botão disponível.
  */
 export function scriptGuiaSeguro(): string {
   return `(() => {${BIBLIOTECA}
     const S = ${JSON.stringify({ card: SEL.cardSeguro, tag: SEL.tagSegura, usar: SEL.usarGuia })};
     const card = [...document.querySelectorAll(S.card)].find((c) => visivel(c) && c.querySelector(S.tag));
     if (!card) return 'semCard';
-    return clicar(card.querySelector(S.usar)) ? 'ok' : 'semBotao';
+    return ativo(card.querySelector(S.usar)) ? 'ok' : 'semBotao';
   })()`
 }
 

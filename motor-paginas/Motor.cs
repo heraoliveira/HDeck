@@ -301,6 +301,7 @@ sealed class Motor
                 return b == null ? null : Convert.ToBase64String(b);
             }
             case "avaliar": return await pg.Avaliar(S(m, "codigo"), B(m, "gesto"));
+            case "clicarFisico": return await pg.ClicarFisico(S(m, "codigo"));
             case "avaliarPagina":
                 // Só no modo de teste: lê contadores do jogo falso no mundo da página.
                 if (!Teste) throw new InvalidOperationException("só no modo de teste");
@@ -418,6 +419,62 @@ static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool IsWindow(IntPtr hwnd);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Ponto { public int X; public int Y; }
+
+    [DllImport("user32.dll")]
+    public static extern bool ClientToScreen(IntPtr hwnd, ref Ponto ponto);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out Ponto ponto);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+
+    private const uint MouseLeftDown = 0x0002;
+    private const uint MouseLeftUp = 0x0004;
+
+    /// <summary>Confere que o HDeck está realmente em primeiro plano antes de tocar no mouse global.</summary>
+    public static bool JanelaAtiva(IntPtr janela) =>
+        janela != IntPtr.Zero && IsWindow(janela) && IsWindowVisible(janela) &&
+        !IsIconic(janela) && GetForegroundWindow() == janela;
+
+    /// <summary>Move o cursor de forma visível e executa um clique esquerdo físico.</summary>
+    public static async Task MoverEClicar(IntPtr janela, int x, int y)
+    {
+        if (!JanelaAtiva(janela)) throw new InvalidOperationException("a janela do HDeck perdeu o foco durante o movimento do mouse");
+        if (!GetCursorPos(out var inicio)) throw new InvalidOperationException("não foi possível ler a posição do mouse");
+        var distancia = Math.Sqrt(Math.Pow(x - inicio.X, 2) + Math.Pow(y - inicio.Y, 2));
+        var passos = Math.Clamp((int)(distancia / 18), 12, 36);
+        for (var i = 1; i <= passos; i++)
+        {
+            if (!JanelaAtiva(janela)) throw new InvalidOperationException("movimento do mouse cancelado porque o HDeck perdeu o foco");
+            var t = i / (double)passos;
+            var suave = t * t * (3 - 2 * t);
+            var px = (int)Math.Round(inicio.X + (x - inicio.X) * suave);
+            var py = (int)Math.Round(inicio.Y + (y - inicio.Y) * suave);
+            if (!SetCursorPos(px, py)) throw new InvalidOperationException("o Windows não permitiu mover o cursor");
+            await Task.Delay(8);
+        }
+        await Task.Delay(70);
+        if (!JanelaAtiva(janela)) throw new InvalidOperationException("clique cancelado porque o HDeck perdeu o foco");
+        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        try { await Task.Delay(65); }
+        finally { mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero); }
+    }
 
     private delegate bool Visitar(IntPtr h, IntPtr l);
 

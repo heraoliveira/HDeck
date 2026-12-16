@@ -423,6 +423,12 @@ class PaginaWebView2 implements PaginaConta {
     return this.avaliar<T>(codigo, timeoutMs, true)
   }
 
+  /** Executa um clique com o cursor e os eventos de mouse reais do Windows. */
+  clicarFisico(codigo: string): Promise<boolean> {
+    if (this.fechada) return Promise.reject(new Error('página fechada'))
+    return this.d.motor.pedir<boolean>('clicarFisico', { conta: this.conta.id, codigo }, 20_000)
+  }
+
   /** Roda um script do HDeck no mundo isolado (ex.: "Ensinar os campos", que espera 2 min). */
   rodarIsolado<T>(codigo: string, timeoutMs: number): Promise<T> {
     return this.avaliar<T>(codigo, timeoutMs)
