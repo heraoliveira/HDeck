@@ -360,9 +360,8 @@ export class RotinaPokeAfk {
   private async clicarFisico(codigo: string): Promise<boolean> {
     if (this.d.parar()) throw new Parada()
     if (!this.p) await this.abrir()
-    const clicar = this.p?.clicarFisico
-    if (!clicar) throw new ErroRotina('a página não oferece controle físico do mouse')
-    return clicar.call(this.p, codigo)
+    if (!this.p?.clicarFisico) throw new ErroRotina('a página não oferece controle físico do mouse')
+    return this.p.clicarFisico(codigo)
   }
 
   /** Clica; com `obrigatorio`, falta do botão vira erro. */
