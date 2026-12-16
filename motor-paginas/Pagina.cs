@@ -372,6 +372,40 @@ sealed class Pagina
 
     public void Focar() => ctl?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
 
+    /// <summary>
+    /// Clica usando o cursor global do Windows. A página precisa estar ao vivo, visível e ser a janela em
+    /// primeiro plano: nunca envia coordenadas para uma conta oculta nem corre o risco de clicar em outro app.
+    /// O script só localiza o alvo no DOM; o movimento e o clique são feitos pelo Windows.
+    /// </summary>
+    public async Task<bool> ClicarFisico(string codigo)
+    {
+        if (ctl == null || !viva || !ctl.IsVisible || ret.X <= Fora / 2 || ret.Width <= 0 || ret.Height <= 0)
+            throw new InvalidOperationException("para usar o mouse físico, deixe a conta visível na tela");
+        if (!Win32.JanelaAtiva(pai))
+            throw new InvalidOperationException("traga a janela do HDeck para primeiro plano antes de iniciar a rota");
+
+        var alvo = await Avaliar(codigo) as JsonObject;
+        if (alvo == null) return false;
+        var x = alvo["x"]?.GetValue<double>();
+        var y = alvo["y"]?.GetValue<double>();
+        var dpr = alvo["dpr"]?.GetValue<double>() ?? 1;
+        if (x == null || y == null || !double.IsFinite(x.Value) || !double.IsFinite(y.Value) ||
+            !double.IsFinite(dpr) || dpr <= 0) return false;
+
+        var dentroX = (int)Math.Round(x.Value * dpr);
+        var dentroY = (int)Math.Round(y.Value * dpr);
+        if (dentroX < 0 || dentroY < 0 || dentroX >= ret.Width || dentroY >= ret.Height) return false;
+
+        var ponto = new Win32.Ponto { X = ret.X + dentroX, Y = ret.Y + dentroY };
+        if (!Win32.ClientToScreen(pai, ref ponto))
+            throw new InvalidOperationException("não foi possível converter as coordenadas do jogo para a tela");
+        if (!Win32.JanelaAtiva(pai))
+            throw new InvalidOperationException("a janela do HDeck perdeu o foco; clique nela e tente novamente");
+
+        await Win32.MoverEClicar(ponto.X, ponto.Y);
+        return true;
+    }
+
     public void PaiMoveu() => ctl?.NotifyParentWindowPositionChanged();
 
     /// <summary>Política Economizar (RN-050): fora da tela e estrangulada, a página fica oculta.</summary>
