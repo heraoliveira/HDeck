@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- **Automações (PokeAFK):** no menu da conta, *Automações* faz a rotina diária: rota automática de Kanto até o fim e caça "Mais segura", na conta principal e nas vinculadas, e volta para a principal. Roda na hora (*Executar agora*) ou todo dia num horário escolhido. Usa o login salvo da conta.
+
 - **Wi-Fi só do grupo:** ao escolher o Wi-Fi como placa do grupo, o HDeck mostra as redes ao alcance; escolha a do celular, digite a senha e o HDeck conecta o Wi-Fi nela sozinho — sem você conectar pelo Windows e sem o PC sair do cabo. Na primeira vez o Windows pede permissão de administrador para isolar a placa (o PC nunca passa a usar esse Wi-Fi). Se o Wi-Fi cair, o HDeck reconecta; ao fechar o HDeck, ele desconecta.
 
 - Teste do proxy mostra a operadora do IP e avisa quando o proxy troca de IP a cada conexão (rotativo), que derruba o login nos jogos. *Rede e dispositivo* lista as conexões do grupo que falharam (também em `logs\rede.log`).

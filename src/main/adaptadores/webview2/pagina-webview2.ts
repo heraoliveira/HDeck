@@ -418,6 +418,11 @@ class PaginaWebView2 implements PaginaConta {
     return (await this.avaliar(scriptExisteSeletor(seletor))) === true
   }
 
+  executar<T>(codigo: string, timeoutMs = 15_000): Promise<T> {
+    if (this.fechada) return Promise.reject(new Error('página fechada'))
+    return this.avaliar<T>(codigo, timeoutMs, true)
+  }
+
   /** Roda um script do HDeck no mundo isolado (ex.: "Ensinar os campos", que espera 2 min). */
   rodarIsolado<T>(codigo: string, timeoutMs: number): Promise<T> {
     return this.avaliar<T>(codigo, timeoutMs)

@@ -28,7 +28,7 @@
 
 ## 1. Princípios
 
-- **RN-001** O HDeck não joga pelo usuário: não clica, não digita, não usa macro, não resolve captcha ou verificação humana, não envia formulários. As únicas exceções são o botão de resgatar bônus das lives da Twitch (RN-090) e o sorteio automático das lives (RN-103): o clique no cartão do sorteio no jogo, o botão "Seguir" do canal do sorteio (quando a conta ainda não segue) e a mensagem "!sorteio" no chat da live, só nas contas com a opção ligada. (D/R; alterada D 2026-12-03 e 2026-12-04)
+- **RN-001** O HDeck não joga pelo usuário: não clica, não digita, não usa macro, não resolve captcha ou verificação humana, não envia formulários. As únicas exceções são o botão de resgatar bônus das lives da Twitch (RN-090), o sorteio automático das lives (RN-103): o clique no cartão do sorteio no jogo, o botão "Seguir" do canal do sorteio (quando a conta ainda não segue) e a mensagem "!sorteio" no chat da live, só nas contas com a opção ligada, e as automações que a dona liga numa conta (RN-195), que clicam, preenchem o login salvo e entram no jogo; nem elas passam por captcha. (D/R; alterada D 2026-12-03, 2026-12-04 e 2026-12-16)
 - **RN-002** O HDeck não usa VPN. **Proxy só por grupo** (RN-190): sem proxy no grupo, as contas e lives dele saem pelo IP do usuário; com proxy, só pelo proxy (RN-191). Ele não se faz passar por outro navegador, com uma única exceção: o login do Google numa janela do Electron (RN-154). Identidade apresentada às páginas:
   - **contas** (motor WebView2): o Microsoft Edge comum da mesma versão (user agent com `Edg/`), sem a marca "Microsoft Edge WebView2" nas client hints;
   - **lives e janelas do Electron**: o Chrome da mesma versão, sem os tokens `Electron/…` e `HDeck/…` no user agent.
@@ -227,6 +227,10 @@ Transições:
 
 ---
 
+## 17. Automações
+
+- **RN-195** **Rotina diária da PokeAFK**, por conta (menu da conta → *Automações*, só em contas da PokeAFK). Na conta principal (nome do treinador; padrão: o nome da conta no HDeck) e em cada conta vinculada a ela no jogo, na ordem do jogo: faz a **rota automática de Kanto** (Mapa → Kanto → NPCs → Rota automática, *Marcar tudo*, *A pé*, *Começar a rota*) e acompanha o placar "X de N" exato que o jogo mostra até "Rota concluída"; sem treinadores para hoje, pula a rota. Depois, em Mecânicas → Caças, escolhe o card **"Mais segura"** (também quando ele tem outra etiqueta junto), *Usar este guia* e *Aplicar e caçar em …*. No fim, volta para a conta principal, caçando. Para entrar (tela do site, "Continuar como", login, "Jogar aqui") e para a senha que o jogo pede ao trocar de conta, usa o login salvo da conta no HDeck (RN-140), a mesma senha para todas as contas; com o cofre trancado ou sem login salvo, não entra e avisa; com verificação humana (captcha) no login, para e avisa (o HDeck nunca passa por captcha). Roda **agora** (*Executar agora*, com *Parar*) ou **agendada**: todo dia no horário escolhido (hora do PC), uma vez por dia; se o HDeck estava fechado no horário, roda quando abrir no mesmo dia; ligar a agenda ou mudar o horário para um horário que já passou hoje deixa a primeira vez para amanhã. Liga a conta do HDeck se estiver desligada e, enquanto roda, a página não é desacelerada fora da tela. Cada conta tem 2 tentativas (recarregando o jogo entre elas: rota que para sozinha, botão que não aparece, rota que não avança um treinador em 10 min); falhando, a rotina pula para a próxima conta. O resumo (por conta: rota feita com N treinadores, sem rota hoje ou falhou; caçando ou não) fica no painel e vai como aviso "Automação concluída ou com falhas". Tudo é feito pelos marcadores do próprio jogo (nada por posição na tela), então funciona com a conta escondida. (D, 2026-12-16)
+
 ## Antes de entregar (lista do assistente)
 
 - [ ] Toda mudança de comportamento tem RN nova ou alterada aqui, no mesmo commit.
@@ -239,6 +243,7 @@ Transições:
 
 ## Histórico
 
+- 2026-12-16 · v24 · pedido da dona (rotina diária da PokeAFK nas 4 contas): RN-195 nova (seção 17, Automações); RN-142 alterada (a automação entra com o login salvo).
 - 2026-12-14 · v23 · pedido da dona (precisava conectar o Wi-Fi do PC inteiro na rede do celular para o grupo usar): RN-194 nova (o HDeck conecta a placa Wi-Fi na rede do grupo e a isola do resto do PC); RN-193 alterada.
 - 2026-12-14 · v22 · pedido da dona: RN-193 nova (placa de rede por grupo, ex.: Wi-Fi do celular com o PC no cabo; presa à rede Wi-Fi escolhida; sem ela, sem internet).
 - 2026-12-14 · v21 · pedido da dona: RN-190 (proxy por grupo), RN-191 (nada do grupo sai fora do proxy) e RN-192 (cada grupo é um computador diferente) novas, seção 3.1; RN-002, RN-004 e RN-130 alteradas para caber nelas; RN-055 alterada (live aberta de conta desligada também impede o PC de dormir: com só lives abertas o PC podia dormir e as lives paravam). ADR 0017.- 2026-12-06 · v20 · pedido da dona (Aurelion não entrou nos sorteios de Eograde e EnfermeiroDeUBS): RN-103 alterada (sorteio novo do mesmo canal logo depois do anterior é reconhecido pela confirmação perdida ou pela contagem regressiva do cartão; página da live que não responde em 30 s não prende o sorteio).

@@ -6,7 +6,7 @@ export type Mensagem = { id: number; tipo: 'ok' | 'aviso' | 'erro'; texto: strin
 export type DialogoAberto =
   | { qual: 'configuracoes'; secao?: string | undefined; busca?: string | undefined }
   | { qual: 'adicionarConta'; grupoId?: string | undefined }
-  | { qual: 'editarConta' | 'apagarConta' | 'lives' | 'cofre'; id: string }
+  | { qual: 'editarConta' | 'apagarConta' | 'lives' | 'cofre' | 'automacoes'; id: string }
   | { qual: 'editarGrupo' | 'apagarGrupo' | 'redeGrupo'; id: string }
   | { qual: 'novoGrupo' }
   | { qual: 'paleta' }

@@ -252,6 +252,21 @@ export const canais = {
   'contas.espacos': z.object({ espacos: z.array(espacoSchema).max(200) }).strict(),
   'contas.sugerirJogo': z.object({ url: z.string().max(2000) }).strict(),
   'contas.devtools': comId,
+  // RN-195: automações da conta.
+  'automacoes.ler': comId,
+  'automacoes.definir': z
+    .object({
+      id: idSchema,
+      ligada: z.boolean().optional(),
+      horario: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+        .optional(),
+      principal: z.string().max(40).optional(),
+    })
+    .strict(),
+  'automacoes.executar': comId,
+  'automacoes.parar': comId,
   'contas.limparDados': comId,
 
   'dialogo.estado': z.object({ aberto: z.boolean() }).strict(),

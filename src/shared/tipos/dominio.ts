@@ -225,6 +225,8 @@ export const tiposAviso = [
   'ping',
   // RN-191: o proxy de um grupo não responde (as contas dele ficam sem internet, nunca saem por fora).
   'proxy',
+  // RN-195: resultado de uma automação (concluída ou com falhas).
+  'automacao',
 ] as const
 export type TipoAviso = (typeof tiposAviso)[number]
 
