@@ -2119,7 +2119,14 @@ export class Motor {
           for (let i = 0; i < 60 && !this.rt.has(contaId); i++) await esperar(1000)
           if (!this.rt.has(contaId)) return null
           this.aplicarExibicao(contaId)
-          return { executar: <T>(codigo: string, ms?: number) => paginaViva().executar<T>(codigo, ms) }
+          return {
+            executar: <T>(codigo: string, ms?: number) => paginaViva().executar<T>(codigo, ms),
+            clicarFisico: (codigo: string) => {
+              const pagina = paginaViva()
+              if (!pagina.clicarFisico) throw new Error('o motor desta página não oferece controle físico do mouse')
+              return pagina.clicarFisico(codigo)
+            },
+          }
         },
         recarregar: async () => {
           this.recarregar(contaId, false, 'manual')
