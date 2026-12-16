@@ -151,6 +151,18 @@ export class PokeAfkFalso {
     const conta = this.conta
     this.rotaAtiva = { conta, atual: 1, total, status: 'Em batalha', acabou: false }
     this.log.push(`rota ${conta} ${total}`)
+    if (this.o.passoRota === 0) {
+      // Rota que acaba no mesmo instante em que começa (antes de a automação ler o placar).
+      this.rotaAtiva = {
+        conta,
+        atual: total,
+        total,
+        status: `Rota concluída: ${total} de ${total} vencidos.`,
+        acabou: true,
+      }
+      this.feitos.set(conta, this.o.rota[conta] ?? 0)
+      return
+    }
     this.timer = setInterval(() => {
       const r = this.rotaAtiva
       if (!r || r.acabou || this.conta !== conta) return

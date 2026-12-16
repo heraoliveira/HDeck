@@ -263,7 +263,8 @@ export class RotinaPokeAfk {
       await this.d.esperar(this.t.clique)
       // Aviso (treinadores na água sem Pokémon de Água): "Começar mesmo assim".
       if ((await this.ler()).janelaRota) await this.clicar(SEL.comecar, false)
-      e = await this.esperarEstado((x) => !!x.placar && !x.placar.acabou, 'a rota não começou')
+      // Basta o placar aparecer: uma rota curta pode acabar antes da próxima leitura.
+      e = await this.esperarEstado((x) => !!x.placar, 'a rota não começou')
     }
     // Acompanha o placar "X de N" até "Rota concluída".
     let ultimo = -1

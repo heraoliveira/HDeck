@@ -103,6 +103,17 @@ describe('RN-195 · automação diária da PokeAFK', () => {
     expect(jogo.log[1]).toBe('rota Hera 1')
   })
 
+  it('RN-195: rota curta que acaba antes da próxima leitura conta como feita', async () => {
+    const { rotina, jogo } = montar({
+      inicio: { tela: 'jogo', conta: 'Hera' },
+      rota: { Hera: 1 },
+      passoRota: 0,
+    })
+    const r = await rotina.rodar()
+    expect(r.contas[0]).toMatchObject({ conta: 'Hera', rota: 'feita', treinadores: 1 })
+    expect(jogo.log.filter((l) => l.startsWith('rota Hera'))).toHaveLength(1)
+  })
+
   it('RN-195: card seguro com dois rótulos ("Mais XP" e "Mais segura") também é o escolhido', async () => {
     const { rotina, jogo } = montar({ inicio: { tela: 'jogo', conta: 'Hera' }, rota: {}, seguroComXp: true })
     await rotina.rodar()
