@@ -402,7 +402,7 @@ sealed class Pagina
         if (!Win32.JanelaAtiva(pai))
             throw new InvalidOperationException("a janela do HDeck perdeu o foco; clique nela e tente novamente");
 
-        await Win32.MoverEClicar(ponto.X, ponto.Y);
+        await Win32.MoverEClicar(pai, ponto.X, ponto.Y);
         return true;
     }
 
