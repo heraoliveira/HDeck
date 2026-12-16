@@ -90,6 +90,26 @@ const tiposAvisoConfig = z
 
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 
+/** RN-195: a rotina diária da PokeAFK de uma conta (rota de Kanto e caça mais segura, nas contas vinculadas). */
+export const automacaoPokeAfkSchema = z
+  .object({
+    /** Agendada: roda sozinha todo dia no horário. */
+    ligada: z.boolean().default(false),
+    horario: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .default('00:10'),
+    /** Nome do treinador da conta principal (as outras são as vinculadas a ela no jogo). */
+    principal: z.string().max(40).default(''),
+    /** Dia (AAAA-MM-DD, hora local) da última vez que rodou pela agenda: roda uma vez por dia. */
+    ultimoDia: z.string().max(10).default(''),
+    ultimo: z
+      .object({ em: z.number(), ok: z.boolean(), resumo: z.string().max(2000) })
+      .nullable()
+      .default(null),
+  })
+  .prefault({})
+
 export const configSchema = z.object({
   versao: z.literal(6).default(6),
   geral: z
@@ -183,6 +203,10 @@ export const configSchema = z.object({
     .prefault({}),
   atualizacao: z.object({ canal: z.enum(OPCOES.canalAtualizacao).default('estavel') }).prefault({}),
   avancado: z.object({ aceleracaoHardware: z.boolean().default(true) }).prefault({}),
+  // RN-195: automações por conta (id da conta do HDeck → automação).
+  automacoes: z
+    .record(z.string().max(64), z.object({ pokeafk: automacaoPokeAfkSchema }).prefault({}))
+    .default({}),
   // RN-008: o que aparece no painel direito, e em que ordem (personalizável).
   painelDireito: z
     .object({
@@ -197,6 +221,7 @@ export const configSchema = z.object({
 })
 
 export type Config = z.infer<typeof configSchema>
+export type AutomacaoPokeAfk = z.infer<typeof automacaoPokeAfkSchema>
 
 export const configPadrao = (): Config => configSchema.parse({})
 

@@ -1,4 +1,10 @@
-import { alterarCaminho, type Config, configPadrao } from '@shared/config/esquema.ts'
+import {
+  type AutomacaoPokeAfk,
+  alterarCaminho,
+  automacaoPokeAfkSchema,
+  type Config,
+  configPadrao,
+} from '@shared/config/esquema.ts'
 import { CORES_CONTA, PADROES } from '@shared/dados/padroes-config.ts'
 import { t } from '@shared/i18n/index.ts'
 import type {
@@ -29,6 +35,8 @@ import type {
 import { layoutGrupoSchema } from '@shared/tipos/dominio.ts'
 import { falha, ok, type Resultado } from '@shared/tipos/resultado.ts'
 import { normalizar } from '@shared/util/texto.ts'
+import { deveRodarAgora, diaLocal } from './automacoes/agenda.ts'
+import { RotinaPokeAfk, resumir } from './automacoes/rotina-pokeafk.ts'
 import { CentralAvisos } from './avisos/avisos.ts'
 import { FilaEnvio } from './avisos/envio.ts'
 import { DetectorTextos, textosDaConta } from './avisos/textos.ts'
@@ -196,6 +204,8 @@ export class Motor {
   private detector = new DetectorTextos()
   private trava: TravaCofre
   private timers: Cancelar[] = []
+  /** RN-195: automações rodando agora (por conta), com a etapa atual. */
+  private automacoes = new Map<string, { etapa: string; desde: number; parar: boolean }>()
   private timerMetricas: Cancelar | null = null
   private timerVarredura: Cancelar | null = null
   private varreduraSeg = 0
@@ -441,6 +451,7 @@ export class Motor {
     this.timers.push(d.relogio.aCada(PADROES.conferirInternetSeg * 1000, () => this.conferirInternet()))
     this.timers.push(d.relogio.aCada(60 * 60_000, () => d.armazem.aplicarRetencao(d.relogio.agora())))
     this.timers.push(d.relogio.aCada(5_000, () => this.conferirVoltarAFoto()))
+    this.timers.push(d.relogio.aCada(30_000, () => this.conferirAgendaAutomacoes()))
     d.armazem.aplicarRetencao(d.relogio.agora())
     this.atualizarEnergia()
     this.emitirEstado()
@@ -1339,7 +1350,10 @@ export class Motor {
     )
     // A conta ativa que só virou foto porque um diálogo abriu continua desenhando (volta ao vivo em seguida).
     const porDialogo = this.dialogoAberto && id === this.ativaId
-    rt.pagina.definirEstrangulamento(deveEstrangular(politica, modo) && !porDialogo)
+    // RN-195: durante uma automação o jogo roda a toda (a rota a pé anda e luta na página).
+    rt.pagina.definirEstrangulamento(
+      deveEstrangular(politica, modo) && !porDialogo && !this.automacoes.has(id),
+    )
     this.evento(id, { tipo: 'exibir', modo })
     // Foto: captura logo e depois a cada N s (RN-052), só com espaço na tela (RN-054).
     if (mudou || (modo === 'foto' && !rt.fotoTimer)) {
@@ -2033,6 +2047,112 @@ export class Motor {
       ;(okP ? out.preenchidas : out.semCampos).push(id)
     }
     return out
+  }
+
+  // ======================= automações (RN-195) =======================
+
+  automacaoDe(contaId: string): AutomacaoPokeAfk {
+    return this.config.automacoes[contaId]?.pokeafk ?? automacaoPokeAfkSchema.parse({})
+  }
+
+  estadoAutomacoes(): Record<string, { etapa: string; desde: number }> {
+    return Object.fromEntries([...this.automacoes].map(([id, a]) => [id, { etapa: a.etapa, desde: a.desde }]))
+  }
+
+  private gravarAutomacao(contaId: string, a: AutomacaoPokeAfk): boolean {
+    const todas = { ...this.config.automacoes, [contaId]: { pokeafk: a } }
+    return this.alterarConfig('automacoes', todas).ok
+  }
+
+  /** Liga/desliga a agenda, muda o horário ou a conta principal. */
+  definirAutomacao(
+    contaId: string,
+    mudanca: { ligada?: boolean; horario?: string; principal?: string },
+  ): Resultado<AutomacaoPokeAfk> {
+    if (!this.conta(contaId)) return falha('conta')
+    const antes = this.automacaoDe(contaId)
+    const r = automacaoPokeAfkSchema.safeParse({ ...antes, ...mudanca })
+    if (!r.success) return falha('invalido')
+    const nova = r.data
+    // Agenda ligada agora (ou horário mudado) num horário que já passou hoje: a primeira vez é amanhã
+    // (para rodar hoje, "Executar agora").
+    const agora = this.d.relogio.agora()
+    const mudouAgenda = (nova.ligada && !antes.ligada) || nova.horario !== antes.horario
+    if (mudouAgenda && deveRodarAgora({ ...nova, ultimoDia: '' }, agora)) nova.ultimoDia = diaLocal(agora)
+    return this.gravarAutomacao(contaId, nova) ? ok(nova) : falha('gravar')
+  }
+
+  private conferirAgendaAutomacoes(): void {
+    const agora = this.d.relogio.agora()
+    for (const [contaId, a] of Object.entries(this.config.automacoes)) {
+      if (!this.conta(contaId) || this.automacoes.has(contaId)) continue
+      if (!deveRodarAgora(a.pokeafk, agora)) continue
+      this.gravarAutomacao(contaId, { ...a.pokeafk, ultimoDia: diaLocal(agora) })
+      this.d.log.info('automação agendada começou', { conta: contaId })
+      void this.executarAutomacao(contaId)
+    }
+  }
+
+  pararAutomacao(contaId: string): void {
+    const a = this.automacoes.get(contaId)
+    if (a) a.parar = true
+  }
+
+  /** Roda a rotina da PokeAFK agora (ou pela agenda). false = já estava rodando ou a conta não existe. */
+  async executarAutomacao(contaId: string): Promise<boolean> {
+    const conta = this.conta(contaId)
+    if (!conta || this.automacoes.has(contaId)) return false
+    const cfg = this.automacaoDe(contaId)
+    const estado = { etapa: 'Começando', desde: this.d.relogio.agora(), parar: false }
+    this.automacoes.set(contaId, estado)
+    this.aplicarExibicao(contaId)
+    const esperar = (ms: number) => new Promise<void>((r) => this.d.relogio.depois(ms, r))
+    const paginaViva = () => {
+      const rt = this.rt.get(contaId)
+      if (!rt) throw new Error('a conta foi desligada')
+      return rt.pagina
+    }
+    const rotina = new RotinaPokeAfk(
+      {
+        pagina: async () => {
+          if (!this.rt.has(contaId)) this.ligarConta(contaId)
+          for (let i = 0; i < 60 && !this.rt.has(contaId); i++) await esperar(1000)
+          if (!this.rt.has(contaId)) return null
+          this.aplicarExibicao(contaId)
+          return { executar: <T>(codigo: string, ms?: number) => paginaViva().executar<T>(codigo, ms) }
+        },
+        recarregar: async () => {
+          this.recarregar(contaId, false, 'manual')
+          await esperar(5000)
+        },
+        login: () => {
+          if (!this.trava.aberto()) return null
+          const dados = this.d.cofre.dados(contaId)
+          return dados ? { usuario: dados.usuario, senha: dados.senha } : null
+        },
+        esperar,
+        agora: () => this.d.relogio.agora(),
+        etapa: (texto) => {
+          estado.etapa = texto
+        },
+        parar: () => estado.parar,
+        log: (msg, extra) => this.d.log.info(`automação: ${msg}`, { conta: contaId, ...extra }),
+      },
+      cfg.principal.trim() || conta.nome,
+    )
+    try {
+      const r = await rotina.rodar()
+      const resumo = resumir(r).slice(0, 2000)
+      this.gravarAutomacao(contaId, {
+        ...this.automacaoDe(contaId),
+        ultimo: { em: this.d.relogio.agora(), ok: r.ok, resumo },
+      })
+      this.avisar('automacao', contaId, resumo, `automacao:${contaId}:${this.d.relogio.agora()}`)
+      return true
+    } finally {
+      this.automacoes.delete(contaId)
+      if (this.rt.has(contaId)) this.aplicarExibicao(contaId)
+    }
   }
 
   // ======================= avisos =======================

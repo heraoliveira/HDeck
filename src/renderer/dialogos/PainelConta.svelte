@@ -10,6 +10,8 @@ import { abrirDialogo, fecharDialogo, loja, mensagem } from '../estado/loja.svel
 let { id, x, y }: { id: string; x: number; y: number } = $props()
 const s = $derived(loja.snap!)
 const c = $derived(s.contas.find((x) => x.id === id))
+/** RN-195: por enquanto, só a PokeAFK tem automação. */
+const ehPokeAfk = (url: string) => /(^|\/\/|\.)pokeafk\.io(\/|$|:)/i.test(url)
 const est = $derived(s.estados[id])
 const ligada = $derived((est?.estado ?? 'desligada') !== 'desligada')
 const ram = $derived(loja.metricas?.porConta[id]?.ramMb)
@@ -93,6 +95,9 @@ function mover(grupoId: string) {
     <div class="pf-sep"></div>
     <button class="pf-item" onclick={() => e(() => abrirDialogo({ qual: 'cofre', id }))}><Icone nome="chave" /><span>{t('pc.login')}</span></button>
     <button class="pf-item" disabled={!ligada} onclick={() => e(() => void tentar('cofre.preencher', { ids: [id] }))}><Icone nome="lapis" /><span>{t('pc.preencher')}</span><kbd>Ctrl+L</kbd></button>
+    {#if c && ehPokeAfk(c.url)}
+      <button class="pf-item" onclick={() => e(() => abrirDialogo({ qual: 'automacoes', id }))}><Icone nome="raio" /><span>{t('pc.automacoes')}</span></button>
+    {/if}
     <div class="pf-sep"></div>
     <div class="pf-linha">
       <Icone nome="mudo" /><span class="cresce">{t('pc.silenciar')}</span>

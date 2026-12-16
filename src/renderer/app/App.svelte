@@ -5,6 +5,7 @@ import SeletorDivisao from '../componentes/SeletorDivisao.svelte'
 import Configuracoes from '../configuracoes/Configuracoes.svelte'
 import Especial from '../configuracoes/Especial.svelte'
 import AdicionarConta from '../dialogos/AdicionarConta.svelte'
+import Automacoes from '../dialogos/Automacoes.svelte'
 import Confirmar from '../dialogos/Confirmar.svelte'
 import DetalheConsumo from '../dialogos/DetalheConsumo.svelte'
 import Lives from '../dialogos/Lives.svelte'
@@ -211,6 +212,8 @@ const visao = $derived(painel ? 'painel' : (grupo?.visao ?? 'grade'))
       <Lives contaId={dialogo.id} aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'cofre'}
       <LoginSalvo contaId={dialogo.id} aoFechar={fecharDialogo} />
+    {:else if dialogo.qual === 'automacoes'}
+      <Automacoes contaId={dialogo.id} aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'redeGrupo'}
       <RedeGrupo grupoId={dialogo.id} aoFechar={fecharDialogo} />
     {:else if dialogo.qual === 'paleta'}

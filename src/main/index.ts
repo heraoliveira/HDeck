@@ -993,6 +993,21 @@ async function iniciar(): Promise<void> {
     'contas.espacos': (e, ctx) => m.definirEspacos(ctx.janela, e.espacos),
     'contas.sugerirJogo': (e) => sugerirJogo(e.url, m.listarJogos())?.id ?? null,
     'contas.devtools': (e) => m.abrirDevtools(e.id),
+    'automacoes.ler': (e) => ({ pokeafk: m.automacaoDe(e.id), rodando: m.estadoAutomacoes()[e.id] ?? null }),
+    'automacoes.definir': (e) => {
+      const r = m.definirAutomacao(e.id, {
+        ...(e.ligada === undefined ? {} : { ligada: e.ligada }),
+        ...(e.horario === undefined ? {} : { horario: e.horario }),
+        ...(e.principal === undefined ? {} : { principal: e.principal }),
+      })
+      return r.ok ? { ok: true, pokeafk: r.valor } : { ok: false }
+    },
+    'automacoes.executar': (e) => {
+      if (m.estadoAutomacoes()[e.id]) return { ok: false }
+      void m.executarAutomacao(e.id)
+      return { ok: true }
+    },
+    'automacoes.parar': (e) => m.pararAutomacao(e.id),
     'contas.limparDados': (e) => m.limparDados(e.id),
     'dialogo.estado': (e) => m.definirDialogo(e.aberto),
     'jogos.salvar': (e) => m.salvarJogo({ ...e, origem: e.origem === 'catalogo' ? 'catalogo' : 'usuario' }),

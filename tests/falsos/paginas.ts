@@ -45,6 +45,9 @@ export class PaginaFalsa implements PaginaConta {
   devtoolsAbertas = 0
   emTelaCheia = 0
   readonly meuPid = pidSeq++
+  /** RN-195: o que os scripts das automações fazem nesta página falsa. */
+  executor: ((codigo: string) => unknown) | null = null
+  scripts: string[] = []
 
   constructor(
     readonly conta: Conta,
@@ -127,6 +130,11 @@ export class PaginaFalsa implements PaginaConta {
     if (!this.sorteios?.[indice]) return false
     this.aoClicarSorteio?.(indice)
     return true
+  }
+  async executar<T>(codigo: string): Promise<T> {
+    if (this.fechada) throw new Error('página fechada')
+    this.scripts.push(codigo)
+    return (this.executor ? this.executor(codigo) : null) as T
   }
   async existeSeletor(s: string): Promise<boolean> {
     return this.seletoresExistentes.has(s)
