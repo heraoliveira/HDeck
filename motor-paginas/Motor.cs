@@ -453,13 +453,15 @@ static class Win32
         !IsIconic(janela) && GetForegroundWindow() == janela;
 
     /// <summary>Move o cursor de forma visível e executa um clique esquerdo físico.</summary>
-    public static async Task MoverEClicar(int x, int y)
+    public static async Task MoverEClicar(IntPtr janela, int x, int y)
     {
+        if (!JanelaAtiva(janela)) throw new InvalidOperationException("a janela do HDeck perdeu o foco durante o movimento do mouse");
         if (!GetCursorPos(out var inicio)) throw new InvalidOperationException("não foi possível ler a posição do mouse");
         var distancia = Math.Sqrt(Math.Pow(x - inicio.X, 2) + Math.Pow(y - inicio.Y, 2));
         var passos = Math.Clamp((int)(distancia / 18), 12, 36);
         for (var i = 1; i <= passos; i++)
         {
+            if (!JanelaAtiva(janela)) throw new InvalidOperationException("movimento do mouse cancelado porque o HDeck perdeu o foco");
             var t = i / (double)passos;
             var suave = t * t * (3 - 2 * t);
             var px = (int)Math.Round(inicio.X + (x - inicio.X) * suave);
@@ -468,6 +470,7 @@ static class Win32
             await Task.Delay(8);
         }
         await Task.Delay(70);
+        if (!JanelaAtiva(janela)) throw new InvalidOperationException("clique cancelado porque o HDeck perdeu o foco");
         mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
         try { await Task.Delay(65); }
         finally { mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero); }
