@@ -54,7 +54,7 @@ function montar(
         const el = elementos.find((e) =>
           !e.hasAttribute('disabled') &&
           e.getAttribute('aria-disabled') !== 'true' &&
-          (texto === null || (e.textContent ?? '').replace(/\\s+/g, ' ').trim().toUpperCase() === texto),
+          (texto === null || (e.textContent ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === texto),
         )
         if (!el) return false
         ;(el as HTMLElement).click()
