@@ -92,6 +92,11 @@ $effect(() => {
         if (a) tocar(a.somEscolhido, a.volume, x.arquivo)
         break
       }
+      case 'mostrarContas':
+        // RN-195: a automação vai usar o mouse na conta: ela precisa estar ao vivo, sem nada por cima.
+        painel = false
+        loja.dialogos.length = 0
+        break
       case 'dialogo':
         if (x.qual && x.id) abrirDialogo({ qual: x.qual as 'lives', id: x.id })
         break

@@ -3,9 +3,41 @@
  * automação da RN-195 sem o jogo. Roda no `document` do happy-dom.
  */
 
+import type { ResultadoClique } from '../../src/main/nucleo/portas.ts'
+
 /** Roda um script da automação no documento global (como o mundo isolado faz na página de verdade). */
 export function rodarNoDocumento<T = unknown>(codigo: string): T {
   return new Function(`return (${codigo})`)() as T
+}
+
+/**
+ * O happy-dom não calcula layout. Aqui cada elemento visível ocupa um quadrado só dele (a posição é a ordem no
+ * documento), e o resumo de quem estava fora cobre o HUD, como no jogo.
+ */
+export function layoutFalso(): void {
+  const visivel = (el: Element) => el.isConnected && !el.closest('[hidden],[inert]')
+  const todos = () => [...document.querySelectorAll('*')]
+  Element.prototype.getClientRects = function (this: Element) {
+    return (visivel(this) ? [{}] : []) as unknown as DOMRectList
+  }
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    return { left: todos().indexOf(this) * 10, top: 0, width: 10, height: 10 } as DOMRect
+  }
+  Element.prototype.scrollIntoView = () => {}
+  document.elementFromPoint = (x: number) => {
+    const el = todos()[Math.floor(x / 10)] ?? null
+    if (!el || !visivel(el)) return null
+    return (el.closest('.hud') && document.querySelector('.resumo')) || el
+  }
+}
+
+/** O mouse do Windows nos testes: acha o ponto pelo script e clica no que está ali. */
+export function clicarNoPonto(codigo: string): ResultadoClique {
+  const p = rodarNoDocumento<{ x: number; y: number } | null>(codigo)
+  const el = p && document.elementFromPoint(p.x, p.y)
+  if (!el) return 'semAlvo'
+  ;(el as HTMLElement).click()
+  return 'ok'
 }
 
 export type OpcoesFalso = {
@@ -25,6 +57,8 @@ export type OpcoesFalso = {
   /** Card seguro também marcado como "Mais XP" (dois rótulos). */
   seguroComXp?: boolean
   captcha?: boolean
+  /** Ao entrar em cada conta, o jogo mostra "Enquanto você estava fora" por cima do HUD. */
+  resumoOffline?: boolean
   /** Milissegundos por treinador. */
   passoRota?: number
 }
@@ -45,6 +79,7 @@ export class PokeAfkFalso {
   paradas = 0
   liberadas = new Set<string>()
   log: string[] = []
+  resumo: boolean
   private timer: ReturnType<typeof setInterval> | null = null
   private readonly fim = new AbortController()
 
@@ -54,6 +89,7 @@ export class PokeAfkFalso {
   ) {
     this.tela = o.inicio?.tela ?? 'site'
     this.conta = o.inicio?.conta ?? o.contas[0]!
+    this.resumo = !!o.resumoOffline
     for (const c of o.contas) if (!o.pedemSenha?.includes(c)) this.liberadas.add(c)
     const op = { signal: this.fim.signal }
     doc.addEventListener('click', (ev) => this.clique(ev.target as Element), op)
@@ -85,7 +121,10 @@ export class PokeAfkFalso {
 
   private clique(el: Element): void {
     const at = (s: string) => el.closest(s)
-    if (at('[data-play]')) this.tela = 'continuar'
+    if (at('.resumo button')) {
+      this.resumo = false
+      this.log.push(`resumo ${this.conta}`)
+    } else if (at('[data-play]')) this.tela = 'continuar'
     else if (at('[data-cont]')) this.tela = 'jogo'
     else if (at('[data-other]')) this.tela = 'login'
     else if (at('[data-login]')) {
@@ -144,6 +183,7 @@ export class PokeAfkFalso {
     setTimeout(() => {
       this.conta = nome
       this.tela = 'jogo'
+      this.resumo = !!this.o.resumoOffline
       this.desenhar()
     }, 15)
   }
@@ -245,6 +285,6 @@ export class PokeAfkFalso {
       <div class="hud-player"><button class="hud-trainer-name">${this.conta}</button><button class="hud-pmenu-btn">☰</button>
       <div class="hud-pmenu" id="hud-pmenu"${this.menu ? '' : ' inert'}><button data-act="accountGroup">Contas vinculadas</button></div></div>
       <div class="scene"><div class="hud-quick"><button class="hud-act hunt" data-act="hunt">${this.cacando.has(this.conta) ? 'PARAR CAÇA' : 'CAÇAR'}</button></div></div>
-      <button class="hud-act" data-act="mechanics">MECÂNICAS</button></div>${placar}${mapa}${rota}${mec}${contas}`
+      <button class="hud-act" data-act="mechanics">MECÂNICAS</button></div>${this.resumo ? '<aside class="resumo"><h2>Enquanto você estava fora</h2><footer><button>OK</button></footer></aside>' : ''}${placar}${mapa}${rota}${mec}${contas}`
   }
 }

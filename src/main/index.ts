@@ -586,6 +586,7 @@ async function iniciar(): Promise<void> {
     janelas: {
       soltar: (id, nome) => janelas.soltar(id, nome),
       devolver: (id) => janelas.devolver(id),
+      mostrar: (id) => janelas.mostrar(id),
     },
     redes: { aplicar: (g) => redes.aplicar(g), remover: (id) => redes.remover(id) },
     ...(modoTeste && process.env.HDECK_TESTE_TELEGRAM_URL

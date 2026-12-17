@@ -17,6 +17,7 @@ import type {
   Log,
   Metrica,
   PaginaConta,
+  ResultadoClique,
   Seletores,
 } from '../../nucleo/portas.ts'
 import { decidirPopup, downloadBloqueado, podeAbrirFora } from '../../nucleo/seguranca/politicas.ts'
@@ -424,9 +425,13 @@ class PaginaWebView2 implements PaginaConta {
   }
 
   /** Executa um clique com o cursor e os eventos de mouse reais do Windows. */
-  clicarFisico(codigo: string): Promise<boolean> {
+  clicarFisico(codigo: string, forcar: boolean): Promise<ResultadoClique> {
     if (this.fechada) return Promise.reject(new Error('página fechada'))
-    return this.d.motor.pedir<boolean>('clicarFisico', { conta: this.conta.id, codigo }, 20_000)
+    return this.d.motor.pedir<ResultadoClique>(
+      'clicarFisico',
+      { conta: this.conta.id, codigo, forcar },
+      20_000,
+    )
   }
 
   /** Roda um script do HDeck no mundo isolado (ex.: "Ensinar os campos", que espera 2 min). */

@@ -130,6 +130,8 @@ export type DependenciasMotor = {
   janelas: {
     soltar(contaId: string, nome: string): void
     devolver(contaId: string): void
+    /** Abre (da bandeja ou minimizada) e traz para a frente a janela onde a conta aparece. */
+    mostrar(janelaId: string): void
   }
   endpoints?: { discord?: (url: string) => string; telegram?: (token: string) => string }
   /**
@@ -160,6 +162,8 @@ type Rt = {
 export type ResultadoLigar = Resultado<{ ligadas: number }, { excessos: Excesso[] }>
 
 const SEM_INTERNET = 'sem_internet'
+/** RN-195: quanto um clique da automação espera o HDeck poder ficar em primeiro plano. */
+const ESPERA_MOUSE_MS = 10 * 60_000
 
 /** O mesmo canal: sem diferença de maiúsculas; na Kick, "_" e "-" são o mesmo endereço (RN-103). */
 function mesmoCanal(p: PlataformaLive, a: string, b: string): boolean {
@@ -2098,6 +2102,21 @@ export class Motor {
     if (a) a.parar = true
   }
 
+  /** RN-195: deixa a conta ao vivo na tela (grupo, conta ativa, sem diálogo por cima e com a janela aberta). */
+  private mostrarConta(contaId: string): void {
+    const c = this.conta(contaId)
+    const rt = this.rt.get(contaId)
+    if (!c || !rt) return
+    if (rt.exibicao !== 'viva') {
+      this.d.emitir('comando', { cmd: 'mostrarContas' })
+      if (!rt.solta) {
+        this.selecionarGrupo(c.grupoId)
+        this.ativar(contaId)
+      }
+    }
+    this.d.janelas.mostrar(rt.solta ? `solta:${contaId}` : (rt.espaco?.janela ?? 'principal'))
+  }
+
   /** Roda a rotina da PokeAFK agora (ou pela agenda). false = já estava rodando ou a conta não existe. */
   async executarAutomacao(contaId: string): Promise<boolean> {
     const conta = this.conta(contaId)
@@ -2112,6 +2131,24 @@ export class Motor {
       if (!rt) throw new Error('a conta foi desligada')
       return rt.pagina
     }
+    // Quem mandou executar (ou a agenda) espera ver o HDeck: o primeiro clique traz a conta para a tela. Depois
+    // disso, se a pessoa estiver usando outro programa, o clique espera ela voltar ou largar o PC.
+    let forcar = true
+    const clicar = async (codigo: string): Promise<boolean> => {
+      const ate = this.d.relogio.agora() + ESPERA_MOUSE_MS
+      while (!estado.parar) {
+        const r = await paginaViva().clicarFisico(codigo, forcar)
+        if (r === 'ok' || r === 'semAlvo') {
+          forcar = false
+          return r === 'ok'
+        }
+        if (this.d.relogio.agora() >= ate)
+          throw new Error('o HDeck não ficou em primeiro plano para o mouse clicar')
+        if (r === 'oculta') this.mostrarConta(contaId)
+        await esperar(1000)
+      }
+      return false
+    }
     const rotina = new RotinaPokeAfk(
       {
         pagina: async () => {
@@ -2121,11 +2158,7 @@ export class Motor {
           this.aplicarExibicao(contaId)
           return {
             executar: <T>(codigo: string, ms?: number) => paginaViva().executar<T>(codigo, ms),
-            clicarFisico: (codigo: string) => {
-              const pagina = paginaViva()
-              if (!pagina.clicarFisico) throw new Error('o motor desta página não oferece controle físico do mouse')
-              return pagina.clicarFisico(codigo)
-            },
+            clicarFisico: clicar,
           }
         },
         recarregar: async () => {
