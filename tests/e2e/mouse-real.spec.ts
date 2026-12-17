@@ -15,7 +15,7 @@ test('RN-195 "Executar agora" fecha o painel, mostra a conta e clica no botão c
         a,
         id,
         `(() => { document.body.innerHTML = '<button data-play style="position:fixed;width:40px;height:24px;${estilo}">JOGAR</button>';
-          window.cliques = []; addEventListener('click', (e) => window.cliques.push([e.isTrusted, e.target.matches('[data-play]')]), true); return true })()`,
+          window.cliques = []; window.onclick = (e) => void window.cliques.push([e.isTrusted, e.target.matches('[data-play]')]); return true })()`,
       )
     const cliques = () => naConta<[boolean, boolean][]>(a, id, 'window.cliques')
     await expect.poll(() => botao('left:60%;top:70%')).toBe(true)
