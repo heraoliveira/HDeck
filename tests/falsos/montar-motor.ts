@@ -48,6 +48,7 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
   const eventos: { evento: string; dados: unknown }[] = []
   const soltas: string[] = []
   const devolvidas: string[] = []
+  const mostradas: string[] = []
   let seq = 0
   const segredos = { discord: null as string | null, telegram: null as string | null }
   /** RN-190: o que o núcleo pediu às pontes de rede dos grupos. */
@@ -72,7 +73,11 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
     gerarId: () => `id${++seq}`,
     versao: { app: 'teste', electron: '0', dados: 'memoria' },
     emitir: (evento, dados) => eventos.push({ evento, dados }),
-    janelas: { soltar: (id) => soltas.push(id), devolver: (id) => devolvidas.push(id) },
+    janelas: {
+      soltar: (id) => soltas.push(id),
+      devolver: (id) => devolvidas.push(id),
+      mostrar: (id) => mostradas.push(id),
+    },
     redes: { aplicar: (g) => redes.aplicadas.push(g), remover: (id) => redes.removidas.push(id) },
   })
   motor.iniciar()
@@ -102,6 +107,7 @@ export function montarMotor(opcoes: { config?: Partial<Config>; jogos?: Jogo[] }
     eventos,
     soltas,
     devolvidas,
+    mostradas,
     segredos,
     redes,
     grupoId,

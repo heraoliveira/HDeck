@@ -55,7 +55,7 @@ describe('geral', () => {
     expect(scripts).not.toMatch(/\.click\(|dispatchEvent\(new (Mouse|Pointer|Keyboard)Event/)
   })
 
-  it('RN-001 RN-090 RN-103 RN-195 os únicos cliques do HDeck são o do bônus da Twitch, o do sorteio e o das automações, em arquivos à parte', () => {
+  it('RN-001 RN-090 RN-103 RN-195 os únicos cliques por script são o do bônus da Twitch e o do sorteio, em arquivos à parte; as automações usam o mouse real', () => {
     const comClique = arquivos('src')
       .filter((a) => /\.(ts|svelte)$/.test(a) && /\.click\(/.test(readFileSync(a, 'utf8')))
       .map((a) => a.replaceAll('\\', '/'))
@@ -63,7 +63,6 @@ describe('geral', () => {
     expect(comClique).toEqual([
       'src/main/adaptadores/electron/scripts-bonus-live.ts',
       'src/main/adaptadores/electron/scripts-sorteio.ts',
-      'src/main/nucleo/automacoes/pagina-pokeafk.ts',
     ])
     // O sorteio só escreve o comando do sorteio: o texto vem do núcleo, que só manda "!sorteio".
     const nucleo = readFileSync('src/main/nucleo/lives/sorteio.ts', 'utf8')

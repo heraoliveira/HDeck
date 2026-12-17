@@ -1,6 +1,7 @@
 /**
  * RN-195: o que a automação da PokeAFK lê e faz dentro da página do jogo. Tudo por marcadores do próprio jogo
- * (`data-*` e classes), nunca por posição na tela: a janela pode ter qualquer tamanho e estar escondida.
+ * (`data-*` e classes): a janela pode ter qualquer tamanho. O clique em si é do mouse real do Windows; os
+ * scripts daqui só dizem em que ponto da página clicar.
  * Cada chamada é um script curto e completo (roda num mundo isolado novo a cada vez).
  */
 
@@ -105,6 +106,18 @@ const q = (s) => document.querySelector(s);
 const visivel = (el) => !!el && el.isConnected && !el.closest('[hidden],[inert]') && el.getClientRects().length > 0;
 const texto = (el) => (el && el.textContent || '').replace(/\\s+/g, ' ').trim();
 const ativo = (el) => visivel(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+// Um ponto do elemento que o mouse alcança de verdade (nada por cima), e o tamanho da página para a conversão.
+function ponto(el) {
+  if (!el) return null;
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const r = el.getBoundingClientRect();
+  for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy;
+    const topo = document.elementFromPoint(x, y);
+    if (topo && el.contains(topo)) return { x, y, largura: innerWidth, altura: innerHeight };
+  }
+  return null;
+}
 function preencher(el, valor) {
   if (!el) return false;
   const proto = Object.getPrototypeOf(el);
@@ -184,28 +197,30 @@ export function normalizarEstado(bruto: unknown): EstadoPokeAfk | null {
   }
 }
 
-/** Devolve o centro do primeiro elemento visível e habilitado, em coordenadas CSS da página. */
-export function scriptCoordenadas(seletor: string): string {
+/** Onde clicar no primeiro elemento do seletor que estiver visível e habilitado (null = não dá para clicar). */
+export function scriptPonto(seletor: string): string {
   return `(() => {${BIBLIOTECA}
-    const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(ativo);
-    if (!el) return null;
-    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
+    return ponto([...document.querySelectorAll(${JSON.stringify(seletor)})].find(ativo));
   })()`
 }
 
-/** Devolve o centro do botão visível cujo texto é exatamente este. */
-export function scriptCoordenadasTexto(textoAlvo: string): string {
+/** Onde clicar no botão visível cujo texto é exatamente este (sem diferença de maiúsculas). */
+export function scriptPontoTexto(textoAlvo: string): string {
   return `(() => {${BIBLIOTECA}
     const alvo = ${JSON.stringify(textoAlvo.toUpperCase())};
-    const el = [...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo);
-    if (!el) return null;
-    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: window.devicePixelRatio || 1 };
+    return ponto([...document.querySelectorAll('button')].find((b) => ativo(b) && texto(b).toUpperCase() === alvo));
+  })()`
+}
+
+/** Onde clicar no "OK" do resumo "Enquanto você estava fora", que o jogo abre por cima dos botões ao entrar. */
+export function scriptPontoResumo(): string {
+  return `(() => {${BIBLIOTECA}
+    const doResumo = (b) => {
+      for (let p = b.parentElement, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++)
+        if (/enquanto voc[eê] estava fora/i.test(texto(p))) return true;
+      return false;
+    };
+    return ponto([...document.querySelectorAll('button')].find((b) => ativo(b) && /^ok$/i.test(texto(b)) && doResumo(b)));
   })()`
 }
 
@@ -232,16 +247,13 @@ export function scriptEsc(): string {
   })()`
 }
 
-/**
- * Mecânicas → Caças: escolhe o card "Mais segura" (mesmo que tenha outra etiqueta junto) e clica em
- * "Usar este guia". 'semCard' = a tela não mostra card seguro; 'ok' = botão disponível.
- */
-export function scriptGuiaSeguro(): string {
+/** Mecânicas → Caças: onde clicar em "Usar este guia" do card "Mais segura" (mesmo com outra etiqueta junto). */
+export function scriptPontoGuiaSeguro(): string {
   return `(() => {${BIBLIOTECA}
     const S = ${JSON.stringify({ card: SEL.cardSeguro, tag: SEL.tagSegura, usar: SEL.usarGuia })};
     const card = [...document.querySelectorAll(S.card)].find((c) => visivel(c) && c.querySelector(S.tag));
-    if (!card) return 'semCard';
-    return ativo(card.querySelector(S.usar)) ? 'ok' : 'semBotao';
+    const usar = card && card.querySelector(S.usar);
+    return ativo(usar) ? ponto(usar) : null;
   })()`
 }
 

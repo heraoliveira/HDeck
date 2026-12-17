@@ -2,7 +2,7 @@
 
 ## Próxima versão
 
-- **Automações (PokeAFK):** no menu da conta, *Automações* faz a rotina diária: rota automática de Kanto até o fim e caça "Mais segura", na conta principal e nas vinculadas, e volta para a principal. Roda na hora (*Executar agora*) ou todo dia num horário escolhido. Usa o login salvo da conta. Os cliques agora são feitos pelo mouse real do Windows, com o cursor visivelmente se movendo até os alvos. A conta precisa estar visível e o HDeck em primeiro plano; se perder o foco, o clique é cancelado.
+- **Automações (PokeAFK):** no menu da conta, *Automações* faz a rotina diária: rota automática de Kanto até o fim e caça "Mais segura", na conta principal e nas vinculadas, e volta para a principal. Roda na hora (*Executar agora*) ou todo dia num horário escolhido. Usa o login salvo da conta. Os cliques agora são feitos pelo mouse real do Windows, com o cursor visivelmente se movendo até os alvos. Ao começar, o HDeck fecha o painel, mostra a conta e vem para a frente sozinho; se você estiver usando outro programa, o clique espera você voltar ou ficar 10 s sem mexer no PC.
 
 - **Wi-Fi só do grupo:** ao escolher o Wi-Fi como placa do grupo, o HDeck mostra as redes ao alcance; escolha a do celular, digite a senha e o HDeck conecta o Wi-Fi nela sozinho — sem você conectar pelo Windows e sem o PC sair do cabo. Na primeira vez o Windows pede permissão de administrador para isolar a placa (o PC nunca passa a usar esse Wi-Fi). Se o Wi-Fi cair, o HDeck reconecta; ao fechar o HDeck, ele desconecta.
 

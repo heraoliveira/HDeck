@@ -4,12 +4,13 @@ import {
   normalizarEstado,
   SEL,
   scriptAtivo,
-  scriptCoordenadas,
-  scriptCoordenadasTexto,
   scriptEsc,
-  scriptGuiaSeguro,
   scriptLer,
   scriptLerGuia,
+  scriptPonto,
+  scriptPontoGuiaSeguro,
+  scriptPontoResumo,
+  scriptPontoTexto,
   scriptPreencher,
 } from './pagina-pokeafk.ts'
 
@@ -22,8 +23,8 @@ import {
 
 export type PaginaAuto = {
   executar<T>(codigo: string, timeoutMs?: number): Promise<T>
-  /** Move o cursor visível do Windows e clica no centro das coordenadas devolvidas pelo script. */
-  clicarFisico?(codigo: string): Promise<boolean>
+  /** Leva o mouse real do Windows até o ponto do script e clica; false = o alvo não está na tela. */
+  clicarFisico(codigo: string): Promise<boolean>
 }
 
 export type DepsRotina = {
@@ -308,11 +309,7 @@ export class RotinaPokeAfk {
       'as Mecânicas não abriram',
     )
     await this.clicar(SEL.secaoCacas)
-    await this.esperar(async () => {
-      const r = await this.exec<string>(scriptGuiaSeguro())
-      return r === 'ok' ? true : null
-    }, 'o card "Mais segura" não apareceu')
-    await this.clicar(SEL.usarGuia)
+    await this.clicarPonto(scriptPontoGuiaSeguro(), 'o card "Mais segura" não apareceu')
     const guia = await this.esperar(async () => {
       const g = await this.exec<{ botao: string; ativo: boolean; motivo: string }>(scriptLerGuia())
       return g.botao || g.motivo ? g : null
@@ -360,29 +357,31 @@ export class RotinaPokeAfk {
   private async clicarFisico(codigo: string): Promise<boolean> {
     if (this.d.parar()) throw new Parada()
     if (!this.p) await this.abrir()
-    if (!this.p?.clicarFisico) throw new ErroRotina('a página não oferece controle físico do mouse')
-    return this.p.clicarFisico(codigo)
+    const ok = await this.p!.clicarFisico(codigo)
+    if (this.d.parar()) throw new Parada()
+    return ok
+  }
+
+  /** Clica no ponto do script, esperando o alvo aparecer. */
+  private async clicarPonto(codigo: string, erro: string): Promise<void> {
+    await this.esperar(async () => (await this.clicarFisico(codigo)) || null, erro)
+    await this.d.esperar(this.t.clique)
   }
 
   /** Clica; com `obrigatorio`, falta do botão vira erro. */
   private async clicar(seletor: string, obrigatorio = true): Promise<boolean> {
-    const codigo = scriptCoordenadas(seletor)
-    const ok = await this.clicarFisico(codigo)
-    if (!ok && obrigatorio) {
-      // O botão pode demorar um pouco a aparecer.
-      await this.esperar(
-        async () => (await this.clicarFisico(codigo)) || null,
-        `não achou ou não conseguiu clicar em ${seletor}`,
-      )
+    const codigo = scriptPonto(seletor)
+    if (obrigatorio) {
+      await this.clicarPonto(codigo, `não achou ou não conseguiu clicar em ${seletor}`)
+      return true
     }
-    if (ok || obrigatorio) await this.d.esperar(this.t.clique)
-    return ok || obrigatorio
+    const ok = await this.clicarFisico(codigo)
+    if (ok) await this.d.esperar(this.t.clique)
+    return ok
   }
 
   private async clicarTexto(texto: string): Promise<void> {
-    const codigo = scriptCoordenadasTexto(texto)
-    await this.esperar(async () => (await this.clicarFisico(codigo)) || null, `não achou o botão "${texto}"`)
-    await this.d.esperar(this.t.clique)
+    await this.clicarPonto(scriptPontoTexto(texto), `não achou o botão "${texto}"`)
   }
 
   private async existe(seletor: string): Promise<boolean> {
@@ -391,6 +390,8 @@ export class RotinaPokeAfk {
 
   /** Fecha mapa, rota, contas e mecânicas (Esc, até 4 vezes). */
   private async fecharJanelas(): Promise<void> {
+    // O mouse real não atravessa o que está por cima: o resumo de quem estava fora sai primeiro.
+    if (await this.clicarFisico(scriptPontoResumo())) await this.d.esperar(this.t.clique)
     for (let i = 0; i < 4; i++) {
       const e = await this.ler()
       const aberta =

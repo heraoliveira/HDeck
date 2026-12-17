@@ -18,6 +18,7 @@ import type {
   PedidoHttp,
   Rede,
   RespostaHttp,
+  ResultadoClique,
   Seletores,
   Sistema,
 } from '../../src/main/nucleo/portas.ts'
@@ -48,6 +49,9 @@ export class PaginaFalsa implements PaginaConta {
   /** RN-195: o que os scripts das automações fazem nesta página falsa. */
   executor: ((codigo: string) => unknown) | null = null
   scripts: string[] = []
+  /** RN-195: o mouse real nesta página falsa. */
+  mouse: ((codigo: string, forcar: boolean) => ResultadoClique) | null = null
+  cliques: { codigo: string; forcar: boolean }[] = []
 
   constructor(
     readonly conta: Conta,
@@ -135,6 +139,11 @@ export class PaginaFalsa implements PaginaConta {
     if (this.fechada) throw new Error('página fechada')
     this.scripts.push(codigo)
     return (this.executor ? this.executor(codigo) : null) as T
+  }
+  async clicarFisico(codigo: string, forcar: boolean): Promise<ResultadoClique> {
+    if (this.fechada) throw new Error('página fechada')
+    this.cliques.push({ codigo, forcar })
+    return this.mouse ? this.mouse(codigo, forcar) : 'semAlvo'
   }
   async existeSeletor(s: string): Promise<boolean> {
     return this.seletoresExistentes.has(s)

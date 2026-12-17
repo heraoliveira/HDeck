@@ -3,16 +3,12 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { diaLocal } from '../../src/main/nucleo/automacoes/agenda.ts'
 import { type Config, configPadrao } from '../../src/shared/config/esquema.ts'
 import { montarMotor } from '../falsos/montar-motor.ts'
-import { PokeAfkFalso, rodarNoDocumento } from '../falsos/pokeafk-falso.ts'
+import { clicarNoPonto, layoutFalso, PokeAfkFalso, rodarNoDocumento } from '../falsos/pokeafk-falso.ts'
 
 const SENHA = 'senha-de-teste-1'
 let jogo: PokeAfkFalso | null = null
 afterEach(() => jogo?.parar())
-beforeAll(() => {
-  Element.prototype.getClientRects = function (this: Element) {
-    return (this.isConnected && !this.closest('[hidden],[inert]') ? [{}] : []) as unknown as DOMRectList
-  }
-})
+beforeAll(layoutFalso)
 
 function preparar(config?: Partial<Config>) {
   const m = montarMotor(config ? { config } : {})
@@ -32,13 +28,19 @@ function preparar(config?: Partial<Config>) {
 /** A página falsa da conta roda os scripts da automação no documento do jogo falso. */
 function ligarJogo(m: ReturnType<typeof preparar>) {
   m.motor.ligarConta(m.conta.id)
-  m.paginas.de(m.conta.id).executor = (codigo) => rodarNoDocumento(codigo)
+  ligarPagina(m)
+}
+
+function ligarPagina(m: ReturnType<typeof preparar>) {
+  const p = m.paginas.de(m.conta.id)
+  p.executor = (codigo) => rodarNoDocumento(codigo)
+  p.mouse = (codigo) => clicarNoPonto(codigo)
 }
 
 /** Faz o relógio falso andar até a automação acabar. */
-async function ate(m: ReturnType<typeof preparar>, fim: () => boolean, limite = 4000): Promise<void> {
-  for (let i = 0; i < limite && !fim(); i++) {
-    await m.relogio.avancarAsync(500, 500)
+async function ate(m: ReturnType<typeof preparar>, fim: () => boolean, salto = 500): Promise<void> {
+  for (let i = 0; i < 4000 && !fim(); i++) {
+    await m.relogio.avancarAsync(salto, 500)
     await new Promise((r) => setTimeout(r, 1))
   }
 }
@@ -84,6 +86,57 @@ describe('RN-195 · automações no HDeck', () => {
     expect(t.motor.automacaoDe(t.conta.id).ultimo?.resumo).toContain('sem login salvo')
   })
 
+  it('RN-195: com o painel aberto por cima, o primeiro clique fecha o painel e mostra a conta; depois não toma a tela de quem está usando o PC', async () => {
+    const m = preparar()
+    ligarJogo(m)
+    const ret = { x: 0, y: 0, largura: 800, altura: 600 }
+    m.motor.definirEspacos('principal', [{ contaId: m.conta.id, retangulo: ret, tipo: 'conta' }])
+    m.motor.definirDialogo(true)
+    const pagina = m.paginas.de(m.conta.id)
+    let emUso = 0
+    pagina.mouse = (codigo, forcar) => {
+      if (m.motor.snapshot().dialogoAberto) return forcar ? 'oculta' : 'semFoco'
+      if (!forcar && emUso++ < 3) return 'semFoco'
+      return clicarNoPonto(codigo)
+    }
+    const rodando = m.motor.executarAutomacao(m.conta.id)
+    await ate(m, () => m.mostradas.length > 0)
+    expect(m.mostradas).toEqual(['principal'])
+    expect(m.eventos).toContainEqual({ evento: 'comando', dados: { cmd: 'mostrarContas' } })
+    m.motor.definirDialogo(false) // o que a interface faz ao receber o comando
+    await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id])
+    await rodando
+    expect(m.motor.automacaoDe(m.conta.id).ultimo?.ok).toBe(true)
+    expect(emUso).toBeGreaterThan(3)
+    expect(m.mostradas).toHaveLength(1)
+    expect(pagina.cliques.at(-1)?.forcar).toBe(false)
+  })
+
+  it('RN-195: conta em janela própria: é essa janela que vem para a frente; conta desligada no meio encerra com o motivo', async () => {
+    const m = preparar()
+    ligarJogo(m)
+    m.motor.soltar(m.conta.id)
+    const pagina = m.paginas.de(m.conta.id)
+    pagina.mouse = (codigo) => (m.mostradas.length === 0 ? 'oculta' : clicarNoPonto(codigo))
+    const rodando = m.motor.executarAutomacao(m.conta.id)
+    await ate(m, () => m.mostradas.length > 0)
+    expect(m.mostradas).toEqual([`solta:${m.conta.id}`])
+    m.motor.desligarConta(m.conta.id)
+    await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id])
+    await rodando
+    expect(m.motor.automacaoDe(m.conta.id).ultimo?.ok).toBe(false)
+  })
+
+  it('RN-195: se o HDeck nunca pode ficar na frente, a automação falha com o motivo em vez de esperar para sempre', async () => {
+    const m = preparar()
+    ligarJogo(m)
+    m.paginas.de(m.conta.id).mouse = () => 'semFoco'
+    const rodando = m.motor.executarAutomacao(m.conta.id)
+    await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id], 60_000)
+    await rodando
+    expect(m.motor.automacaoDe(m.conta.id).ultimo?.resumo).toContain('primeiro plano')
+  })
+
   it('RN-195: agenda: horário que já passou hoje começa amanhã; no horário, roda sozinha uma vez por dia', async () => {
     const m = preparar()
     const agora = new Date(m.relogio.agora())
@@ -121,7 +174,7 @@ describe('RN-195 · automações no HDeck', () => {
     expect(configPadrao().automacoes).toEqual({})
     const rodando = m.motor.executarAutomacao(m.conta.id)
     await m.relogio.avancarAsync(10)
-    m.paginas.de(m.conta.id).executor = (codigo) => rodarNoDocumento(codigo)
+    ligarPagina(m)
     await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id])
     expect(await rodando).toBe(true)
     expect(m.motor.automacaoDe(m.conta.id).ultimo?.ok).toBe(true)

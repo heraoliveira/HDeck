@@ -241,7 +241,11 @@ export class GerenciadorJanelas {
   }
 
   mostrarPrincipal(): void {
-    const w = this.principal
+    this.mostrar('principal')
+  }
+
+  mostrar(id: string): void {
+    const w = this.obter(id)
     if (!w || w.isDestroyed()) return
     if (w.isMinimized()) w.restore()
     w.show()

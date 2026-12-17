@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { deveRodarAgora, diaLocal } from '../../src/main/nucleo/automacoes/agenda.ts'
-import { lerPlacar, normalizarEstado, scriptLer } from '../../src/main/nucleo/automacoes/pagina-pokeafk.ts'
+import {
+  lerPlacar,
+  normalizarEstado,
+  scriptLer,
+  scriptPonto,
+} from '../../src/main/nucleo/automacoes/pagina-pokeafk.ts'
 import {
   type DepsRotina,
   type ResultadoRotina,
@@ -10,7 +15,13 @@ import {
   type Tempos,
 } from '../../src/main/nucleo/automacoes/rotina-pokeafk.ts'
 import { automacaoPokeAfkSchema } from '../../src/shared/config/esquema.ts'
-import { type OpcoesFalso, PokeAfkFalso, rodarNoDocumento } from '../falsos/pokeafk-falso.ts'
+import {
+  clicarNoPonto,
+  layoutFalso,
+  type OpcoesFalso,
+  PokeAfkFalso,
+  rodarNoDocumento,
+} from '../falsos/pokeafk-falso.ts'
 
 const TEMPOS: Tempos = { passo: 2, clique: 1, entrar: 2000, janela: 400, semAvanco: 600 }
 const CONTAS = ['Hera', 'Hera Dois', 'Hera Três', 'Hera Quatro']
@@ -19,12 +30,7 @@ const SENHA = 'senha-de-teste-1'
 let jogo: PokeAfkFalso | null = null
 afterEach(() => jogo?.parar())
 
-beforeAll(() => {
-  // happy-dom não calcula layout: aqui, "visível" = no documento e fora de [hidden]/[inert].
-  Element.prototype.getClientRects = function (this: Element) {
-    return (this.isConnected && !this.closest('[hidden],[inert]') ? [{}] : []) as unknown as DOMRectList
-  }
-})
+beforeAll(layoutFalso)
 
 function montar(
   o: Partial<OpcoesFalso> = {},
@@ -44,22 +50,7 @@ function montar(
   const deps: DepsRotina = {
     pagina: async () => ({
       executar: async <T>(codigo: string) => rodarNoDocumento<T>(codigo),
-      // O teste simula o clique nativo no adaptador; em produção, o motor move o cursor real do Windows.
-      clicarFisico: async (codigo: string) => {
-        const texto = /const alvo = "([^"]*)";/.exec(codigo)?.[1] ?? null
-        const inicio = codigo.indexOf('querySelectorAll(') + 'querySelectorAll('.length
-        const fim = codigo.indexOf(')', inicio)
-        const css = texto === null ? JSON.parse(codigo.slice(inicio, fim)) as string : 'button'
-        const elementos = [...document.querySelectorAll(css)]
-        const el = elementos.find((e) =>
-          !e.hasAttribute('disabled') &&
-          e.getAttribute('aria-disabled') !== 'true' &&
-          (texto === null || (e.textContent ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === texto),
-        )
-        if (!el) return false
-        ;(el as HTMLElement).click()
-        return true
-      },
+      clicarFisico: async (codigo: string) => clicarNoPonto(codigo) === 'ok',
     }),
     recarregar: async () => {
       recargas.push(Date.now())
@@ -142,6 +133,21 @@ describe('RN-195 · automação diária da PokeAFK', () => {
     const r = await rotina.rodar()
     expect(r.contas[0]).toMatchObject({ conta: 'Hera', rota: 'feita', treinadores: 1 })
     expect(jogo.log.filter((l) => l.startsWith('rota Hera'))).toHaveLength(1)
+  })
+
+  it('RN-195: o resumo "Enquanto você estava fora" por cima dos botões é fechado antes de clicar neles', async () => {
+    const { rotina, jogo } = montar({ inicio: { tela: 'jogo', conta: 'Hera' }, resumoOffline: true })
+    expect((await rotina.rodar()).ok).toBe(true)
+    expect(jogo.log.filter((l) => l.startsWith('resumo'))).toHaveLength(5)
+  })
+
+  it('RN-195: botão coberto por outra coisa não recebe o clique', () => {
+    document.body.innerHTML = '<button data-play>JOGAR</button><div id="capa"></div>'
+    expect(rodarNoDocumento(scriptPonto('[data-play]'))).not.toBeNull()
+    const original = document.elementFromPoint
+    document.elementFromPoint = () => document.querySelector('#capa')
+    expect(rodarNoDocumento(scriptPonto('[data-play]'))).toBeNull()
+    document.elementFromPoint = original
   })
 
   it('RN-195: card seguro com dois rótulos ("Mais XP" e "Mais segura") também é o escolhido', async () => {

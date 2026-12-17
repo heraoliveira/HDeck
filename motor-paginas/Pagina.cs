@@ -372,38 +372,50 @@ sealed class Pagina
 
     public void Focar() => ctl?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
 
+    /// <summary>Sem mouse nem teclado por este tempo, a pessoa não está usando o PC (RN-195).</summary>
+    private const int PessoaParadaMs = 10_000;
+
     /// <summary>
-    /// Clica usando o cursor global do Windows. A página precisa estar ao vivo, visível e ser a janela em
-    /// primeiro plano: nunca envia coordenadas para uma conta oculta nem corre o risco de clicar em outro app.
-    /// O script só localiza o alvo no DOM; o movimento e o clique são feitos pelo Windows.
+    /// RN-195: clica com o mouse real do Windows. O script só acha o alvo na página; mover e clicar são do Windows.
+    /// "ok" = clicou; "semAlvo" = o botão não está na tela (ou está coberto); "oculta" = a conta precisa ser
+    /// mostrada antes; "semFoco" = outro programa está na frente (ou alguém mexeu no mouse): nada foi clicado.
     /// </summary>
-    public async Task<bool> ClicarFisico(string codigo)
+    /// <remarks>O HDeck só vem para a frente com <paramref name="forcar"/> ou com a pessoa longe do PC.</remarks>
+    public async Task<string> ClicarFisico(string codigo, bool forcar)
     {
-        if (ctl == null || !viva || !ctl.IsVisible || ret.X <= Fora / 2 || ret.Width <= 0 || ret.Height <= 0)
-            throw new InvalidOperationException("para usar o mouse físico, deixe a conta visível na tela");
-        if (!Win32.JanelaAtiva(pai))
-            throw new InvalidOperationException("traga a janela do HDeck para primeiro plano antes de iniciar a rota");
+        var podeTrazer = forcar || Win32.ParadaHa() >= PessoaParadaMs;
+        if (ctl == null || !viva || !ctl.IsVisible || !Win32.JanelaNaTela(pai)) return podeTrazer ? "oculta" : "semFoco";
+        if (!Win32.JanelaAtiva(pai) && !(podeTrazer && await Win32.TrazerParaFrente(pai))) return "semFoco";
 
-        var alvo = await Avaliar(codigo) as JsonObject;
-        if (alvo == null) return false;
-        var x = alvo["x"]?.GetValue<double>();
-        var y = alvo["y"]?.GetValue<double>();
-        var dpr = alvo["dpr"]?.GetValue<double>() ?? 1;
-        if (x == null || y == null || !double.IsFinite(x.Value) || !double.IsFinite(y.Value) ||
-            !double.IsFinite(dpr) || dpr <= 0) return false;
+        var ponto = await PontoNaTela(codigo);
+        if (ponto == null) return "semAlvo";
+        // O jogo se mexe (janela abrindo, lista rolando): chegando lá, confere se o alvo continua no lugar.
+        for (var i = 0; i < 5; i++)
+        {
+            if (!await Win32.MoverCursor(pai, ponto.Value)) return "semFoco";
+            await Task.Delay(70);
+            var agora = await PontoNaTela(codigo);
+            if (agora == null) return "semAlvo";
+            var parado = Math.Abs(agora.Value.X - ponto.Value.X) <= 2 && Math.Abs(agora.Value.Y - ponto.Value.Y) <= 2;
+            if (parado) return await Win32.Clicar(pai, ponto.Value) ? "ok" : "semFoco";
+            ponto = agora;
+        }
+        return "semAlvo";
+    }
 
-        var dentroX = (int)Math.Round(x.Value * dpr);
-        var dentroY = (int)Math.Round(y.Value * dpr);
-        if (dentroX < 0 || dentroY < 0 || dentroX >= ret.Width || dentroY >= ret.Height) return false;
-
+    /// <summary>Onde o alvo do script está na tela, em pixels do Windows; null = não está clicável.</summary>
+    private async Task<Win32.Ponto?> PontoNaTela(string codigo)
+    {
+        if (await Avaliar(codigo) is not JsonObject alvo) return null;
+        double N(string k) => alvo[k]?.GetValue<double>() ?? double.NaN;
+        double x = N("x"), y = N("y"), largura = N("largura"), altura = N("altura");
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !(largura > 0) || !(altura > 0)) return null;
+        // Proporção página → retângulo da conta: vale com qualquer zoom e escala do Windows.
+        var dentroX = (int)Math.Round(x * ret.Width / largura);
+        var dentroY = (int)Math.Round(y * ret.Height / altura);
+        if (!viva || dentroX < 0 || dentroY < 0 || dentroX >= ret.Width || dentroY >= ret.Height) return null;
         var ponto = new Win32.Ponto { X = ret.X + dentroX, Y = ret.Y + dentroY };
-        if (!Win32.ClientToScreen(pai, ref ponto))
-            throw new InvalidOperationException("não foi possível converter as coordenadas do jogo para a tela");
-        if (!Win32.JanelaAtiva(pai))
-            throw new InvalidOperationException("a janela do HDeck perdeu o foco; clique nela e tente novamente");
-
-        await Win32.MoverEClicar(pai, ponto.X, ponto.Y);
-        return true;
+        return Win32.ClientToScreen(pai, ref ponto) ? ponto : null;
     }
 
     public void PaiMoveu() => ctl?.NotifyParentWindowPositionChanged();
