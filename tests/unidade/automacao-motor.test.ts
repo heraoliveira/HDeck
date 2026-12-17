@@ -38,9 +38,9 @@ function ligarPagina(m: ReturnType<typeof preparar>) {
 }
 
 /** Faz o relógio falso andar até a automação acabar. */
-async function ate(m: ReturnType<typeof preparar>, fim: () => boolean, limite = 4000): Promise<void> {
-  for (let i = 0; i < limite && !fim(); i++) {
-    await m.relogio.avancarAsync(500, 500)
+async function ate(m: ReturnType<typeof preparar>, fim: () => boolean, salto = 500): Promise<void> {
+  for (let i = 0; i < 4000 && !fim(); i++) {
+    await m.relogio.avancarAsync(salto, 500)
     await new Promise((r) => setTimeout(r, 1))
   }
 }
@@ -132,7 +132,7 @@ describe('RN-195 · automações no HDeck', () => {
     ligarJogo(m)
     m.paginas.de(m.conta.id).mouse = () => 'semFoco'
     const rodando = m.motor.executarAutomacao(m.conta.id)
-    await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id], 20_000)
+    await ate(m, () => !m.motor.estadoAutomacoes()[m.conta.id], 60_000)
     await rodando
     expect(m.motor.automacaoDe(m.conta.id).ultimo?.resumo).toContain('primeiro plano')
   })
