@@ -130,3 +130,13 @@ Nas duas rodadas, com a conta selecionada, a aceleração tira de 4 a 6 pontos d
 **Longa duração (G):** 5 contas por 10 min, memória privada entre 244 e 274 MB sem tendência de subir; heap da interface 5,2 MB, 1.349 nós e 48 ouvintes estáveis; 30 trocas de tela: heap 4,3 → 5,2 MB, ouvintes 48 → 48.
 
 **Limites da bancada:** "E carregando: durante" sai sem amostra (janela de 2 s menor que o intervalo do amostrador); nos cenários D e E as colunas da interface não são medidas; D#1 na live real sem login não consegue mandar mensagem (esperado; o sorteio de verdade foi provado com a live falsa em D#2/D#3).
+
+## 2026-12-27 · página oculta das lives só com o vídeo (RN-104; ambiente da nuvem, não é o PC da dona)
+**Ambiente:** container Linux sem placa de vídeo, Electron 45.5.0, o `LiveLeve` de verdade numa página de teste feita para isto: vídeo de canvas 160p a 30 quadros/s, chat com 10 mensagens/s e emotes animados, uma imagem do CDN da Twitch. Janela oculta 1280×720 a 1 quadro/s nos dois casos; 10 s de aquecimento, 20 s de medição, 3 repetições (todas a menos de 0,1 ponto e 2 MB umas das outras). Só o processo da página.
+
+| | CPU | RAM (conjunto de trabalho) | Pausas | Tempo assistido |
+|---|---|---|---|---|
+| Antes | 3,8% | 197 MB | 0 | 30/30 s |
+| Página leve | 0,9% | 122 MB | 0 | 30/30 s |
+
+Soltar a memória (a cada 10 min) devolveu mais 4–6 MB logo depois de 30 s de uso, sem pausa. **Leitura:** o ganho é o do chat animado desta página; na Twitch e na Kick de verdade o número será outro. **Pendente no Windows:** medir com lives reais e confirmar que pontos e bônus continuam contando.

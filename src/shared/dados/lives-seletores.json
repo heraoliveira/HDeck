@@ -1,5 +1,5 @@
 {
-  "versao": 6,
+  "versao": 7,
   "twitch": {
     "urlCanal": "https://www.twitch.tv/{canal}",
     "dominios": ["twitch.tv", "www.twitch.tv", "m.twitch.tv"],
@@ -19,6 +19,8 @@
       "textoSeguindo": "^(seguindo|following|deixar de seguir|unfollow)$"
     },
     "bonus": ".claimable-bonus__icon, [data-test-selector='community-points-claim'], button[data-a-target='chat-claim-bonus-button'], .community-points-summary button[aria-label*='claim' i], .community-points-summary button[aria-label*='resgatar' i], button[aria-label='Claim Bonus' i], button[aria-label='Resgatar bônus' i]",
+    "semDesenho": ":is([data-a-target^='side-nav'], .side-nav, .chat-scrollable-area__message-container)",
+    "imagensDispensaveis": ["https://static-cdn.jtvnw.net/*"],
     "qualidade": {
       "tipo": "localStorage",
       "chave": "video-quality",
@@ -48,6 +50,8 @@
       "texto": "^(seguir|follow)$",
       "textoSeguindo": "^(seguindo|following|deixar de seguir|unfollow)$"
     },
+    "semDesenho": ":is([data-testid^='sidebar'], #chatroom-messages)",
+    "imagensDispensaveis": ["https://files.kick.com/*", "https://images.kick.com/*"],
     "qualidade": {
       "tipo": "localStorage",
       "chave": "stream_quality",

@@ -34,6 +34,7 @@ async function clicarBonus(wc: WebContents | null | undefined, seletor: string):
 const particaoDa = (contaId: string) => `persist:live-${contaId}`
 
 import { bitmapLogo } from './icones.ts'
+import { LiveLeve } from './live-leve.ts'
 import { CapturaPlaylist } from './live-playlist.ts'
 import { carregarNaRede, sessaoDaRede } from './rede-lives.ts'
 import { scriptResgatarBonus } from './scripts-bonus-live.ts'
@@ -76,6 +77,7 @@ class PaginaLiveElectron implements PaginaLive {
   private readonly janela: BrowserWindow
   private visivel: BrowserWindow | null = null
   private readonly captura: CapturaPlaylist
+  private readonly leve: LiveLeve
   /** Carregamento (geração) em que a escolha já foi feita a partir da playlist. */
   private escolhaLidaEm = -1
   /** Modo de qualidade do carregamento atual ('minima', '160p'... ou 'auto'). */
@@ -119,6 +121,7 @@ class PaginaLiveElectron implements PaginaLive {
     })
     const wc = this.janela.webContents
     this.captura = new CapturaPlaylist(wc, (texto) => this.opcoesLidas(texto), log, this.filtro)
+    this.leve = new LiveLeve(wc, sel.semDesenho)
     wc.setAudioMuted(true) // RN-083 / RN-101
     // Live escondida nunca abre janela (pop-up de uma página oculta ficaria escondido e esquecido).
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -427,7 +430,10 @@ class PaginaLiveElectron implements PaginaLive {
   }
 
   definirEconomico(ligado: boolean): void {
-    this.pagina()?.setFrameRate(ligado ? 1 : 30)
+    const wc = this.pagina()
+    if (!wc) return
+    wc.setFrameRate(ligado ? 1 : 30)
+    this.leve.definir(ligado) // RN-104
   }
 
   /**

@@ -35,6 +35,10 @@ const seletoresPlataforma = z.object({
   ignorarDentro: z.string().optional(),
   /** RN-096: texto de offline no player (a Kick não marca o selo com atributo). `texto` é uma expressão regular. */
   offlineTexto: z.object({ area: z.string().min(1), texto: z.string().min(1) }).optional(),
+  /** RN-104: partes da página oculta que ficam no DOM, mas não são desenhadas (chat, barra lateral). */
+  semDesenho: z.string().min(1).optional(),
+  /** RN-104: imagens da própria plataforma que a página oculta não baixa (nunca endereços de anúncio). */
+  imagensDispensaveis: z.array(z.string().startsWith('https://')).min(1),
   /**
    * RN-085/RN-093: onde o player guarda a qualidade preferida. As opções reais vêm da playlist
    * HLS mestre que o próprio player baixa; `modelo` monta o valor da variante escolhida

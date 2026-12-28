@@ -234,6 +234,37 @@ test('RN-094 sem playlist de qualidades nada é forçado e não há recarga em c
   }
 })
 
+test('RN-104 RN-099 página oculta leve: animações e chat sem custo, ajuste na hora e a live continua contando', async () => {
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c] = await criarContas(a, 1)
+    await a.app.evaluate(
+      (_e, conta) => (globalThis as H).hdeckTeste.motor.adicionarLive(conta, 'twitch', 'leve'),
+      c!,
+    )
+    const duracao = () =>
+      a.app.evaluate(async ({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/live/leve'))
+        if (!w) return null
+        return w.webContents.executeJavaScript('getComputedStyle(document.body).animationDuration')
+      })
+    await expect.poll(duracao, { timeout: 30_000 }).toBe('0.001s')
+    const mudar = (v: boolean) =>
+      a.app.evaluate((_e, x) => (globalThis as H).hdeckTeste.motor.alterarConfig('lives.economico', x), v)
+    await mudar(false)
+    await expect.poll(duracao).toBe('0s')
+    await mudar(true)
+    await expect.poll(duracao).toBe('0.001s')
+    const antes = a.servidor.estado.lives.leve!.assistidoSeg
+    await expect
+      .poll(() => a.servidor.estado.lives.leve!.assistidoSeg - antes, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(5)
+  } finally {
+    await a.fechar()
+  }
+})
+
 test('RN-174 RN-175 Configurações: buscar "live" encontra as opções; mudar vale na hora e persiste', async () => {
   const servidor = await iniciarServidorFalso()
   const a = await abrirApp({ servidor })
