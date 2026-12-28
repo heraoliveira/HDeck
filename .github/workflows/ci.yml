@@ -1,67 +1,44 @@
-# CI (Seção 15.3): pnpm verificar em windows-latest; instalador nos pushes da main.
-# O instalador é só construído e guardado como artefato (sem publicar, sem token); depois os testes do
-# executável empacotado rodam nele. Publicar no GitHub Releases é outro passo (pnpm publicar).
-name: CI
+name: Diagnostico
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [claude/tmp-diagnostico-ci]
 permissions:
   contents: read
 jobs:
-  verificar:
+  medir:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        codigo: [antigo, novo]
+        vez: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.codigo == 'antigo' && 'main' || 'claude/dispositivo-individual-por-grupo' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      # Motor das páginas (ADR 0014): .NET 10 + WebView2 (o runner windows-latest já tem o runtime do Edge WebView2).
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - shell: python
+        run: |
+          p='tests/e2e/contas.spec.ts'; s=open(p,encoding='utf8').read()
+          a="    await expect.poll(() => pidsA.filter(vivo)).toEqual([])\n"
+          assert a in s
+          b='''    const m0 = Date.now()
+              while (pidsA.some(vivo) && Date.now() - m0 < 15000) await new Promise((r) => setTimeout(r, 50))
+              if (pidsA.some(vivo)) {
+                const { execSync } = await import('node:child_process')
+                console.log('TRAVOU', JSON.stringify(pidsA), JSON.stringify(await a.app.evaluate(async () => { const h = (globalThis as H).hdeckTeste; return { estados: h.motor.snapshot().estados } })).slice(0, 1500))
+                console.log(execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process | ? { $_.Name -match \\\\"msedgewebview2|hdeck\\\\" } | % { [string]$_.ProcessId + \\\\" pai=\\\\" + $_.ParentProcessId + \\\\" criado=\\\\" + $_.CreationDate.ToString(\\\\"HH:mm:ss.fff\\\\") + \\\\" \\\\" + ([regex]::Match($_.CommandLine, \\\\"--type=\\\\S+\\\\").Value) + \\\\" \\\\" + ([regex]::Match($_.CommandLine, \\\\"WebView2-g-\\\\S{8}\\\\").Value) + \\\\" \\\\" + ([regex]::Match($_.CommandLine, \\\\"--extension-process|--utility-sub-type=\\\\S+\\\\").Value) }"').toString())
+              } else console.log('FECHOU_EM_MS', Date.now() - m0)
+          '''.replace('\n              ','\n    ').replace('\n          ','\n')
+          s=s.replace(a,b); open(p,'w',encoding='utf8').write(s)
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm regras
-      - run: pnpm knip
-      - run: pnpm cobertura
       - run: pnpm build
-      - run: pnpm exec playwright test --config tests/playwright.config.ts --project seguranca --project e2e --reporter=github,list
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright
-          path: test-results/
-  instalador:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: verificar
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      # Motor das páginas (ADR 0014): .NET 10 + WebView2 (o runner windows-latest já tem o runtime do Edge WebView2).
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm dist
-      # Executável empacotado: instalador e latest.yml gerados, fuses, abre a interface de dentro do asar.
-      # Com HDECK_EXIGIR_EMPACOTADO=1, faltar o executável é falha (não é pulado).
-      - run: pnpm empacotado --reporter=github,list
-        env:
-          HDECK_EXIGIR_EMPACOTADO: "1"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: instalador
-          path: |
-            dist/*.exe
-            dist/latest.yml
-          if-no-files-found: error
+      - run: pnpm exec playwright test --config tests/playwright.config.ts --project e2e -g "RN-052 RN-053|RN-031 RN-032" --repeat-each=16 --retries=0 --reporter=list
