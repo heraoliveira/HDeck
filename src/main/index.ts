@@ -53,6 +53,7 @@ import { ClienteHttpFetch } from './adaptadores/node/http.ts'
 import { criarLog } from './adaptadores/node/log.ts'
 import { enderecoDaPlaca, PARECE_WIFI } from './adaptadores/node/ponte-proxy.ts'
 import { RedesDosGrupos } from './adaptadores/node/redes.ts'
+import { RestosApagados } from './adaptadores/node/restos.ts'
 import { VigiaWifi } from './adaptadores/node/wifi.ts'
 import { ConexaoWifi, ErroWifi } from './adaptadores/node/wifi-conexao.ts'
 import { Atualizador } from './adaptadores/updater.ts'
@@ -220,6 +221,10 @@ async function iniciar(): Promise<void> {
 
   const perguntador: Perguntador = modoTeste ? new PerguntadorDeTeste() : new PerguntadorNativo()
   const armazem = new ArmazemSqlite(join(pastaDados, 'hdeck.db'))
+  // RN-015: o que sobrou de contas e grupos apagados sai antes de qualquer página abrir.
+  armazem.apagarHistoricoOrfao()
+  const restos = new RestosApagados(pastaDados, log)
+  restos.limpar()
   for (const j of catalogoDeJogos())
     if (!armazem.listarJogos().some((x) => x.id === j.id)) armazem.salvarJogo(j)
   const protecao = {
@@ -816,7 +821,15 @@ async function iniciar(): Promise<void> {
       return g
     },
     'grupos.editar': (e) => m.editarGrupo(e.id, { nome: e.nome, cor: e.cor }),
-    'grupos.apagar': (e) => m.apagarGrupo(e.id),
+    'grupos.apagar': async (e) => {
+      const contas = m.snapshot().contas.filter((c) => c.grupoId === e.id)
+      const ok = await m.apagarGrupo(e.id)
+      if (ok) {
+        for (const c of contas) restos.conta(c.id)
+        restos.grupo(e.id)
+      }
+      return ok
+    },
     'grupos.ligar': (e) => {
       const r = m.ligarGrupo(e.id, e.ligado, e.confirmado)
       return r.ok ? { ok: true } : { ok: false, excessos: r.erro.excessos }
@@ -963,7 +976,11 @@ async function iniciar(): Promise<void> {
       const { id, ...patch } = e
       return m.editarConta(id, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)))
     },
-    'contas.apagar': (e) => m.apagarConta(e.id, e.apagarLogin),
+    'contas.apagar': async (e) => {
+      const ok = await m.apagarConta(e.id, e.apagarLogin)
+      if (ok) restos.conta(e.id)
+      return ok
+    },
     'contas.mover': (e) => m.moverConta(e.id, e.grupoId, e.posicao),
     'contas.ativar': (e, ctx) => {
       m.ativar(e.id)

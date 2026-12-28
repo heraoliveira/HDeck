@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- **Apagar não deixa rastro:** apagar uma conta ou um grupo apaga também os avisos, as métricas e o histórico dele; as pastas que o navegador ainda segura saem na próxima vez que o HDeck abre.
+
 - **Lives mais leves:** a live escondida não baixa mais miniaturas, avatares e emotes, não roda animações, não desenha o chat nem a barra lateral e solta a memória sem uso a cada 10 min. O vídeo continua tocando de verdade na menor qualidade, e a live aberta na janela de lives ou no "Mostrar" continua completa. Vale com o modo econômico das lives ligado.
 
 - **Automações (PokeAFK):** no menu da conta, *Automações* faz a rotina diária: rota automática de Kanto até o fim e caça "Mais segura", na conta principal e nas vinculadas, e volta para a principal. Roda na hora (*Executar agora*) ou todo dia num horário escolhido. Usa o login salvo da conta. Os cliques agora são feitos pelo mouse real do Windows, com o cursor visivelmente se movendo até os alvos. Ao começar, o HDeck fecha o painel, mostra a conta e vem para a frente sozinho; se você estiver usando outro programa, o clique espera você voltar ou ficar 10 s sem mexer no PC.

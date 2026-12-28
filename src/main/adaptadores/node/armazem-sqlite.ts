@@ -327,6 +327,17 @@ export class ArmazemSqlite implements Armazem {
       this.db.prepare('DELETE FROM cofre WHERE conta_id = ?').run(id)
       this.db.prepare('DELETE FROM ultima_url WHERE conta_id = ?').run(id)
     })
+    this.apagarHistoricoOrfao()
+  }
+
+  /** RN-015: avisos, métricas e eventos de contas que não existem mais (também de antes desta regra). */
+  apagarHistoricoOrfao(): void {
+    this.transacao(() => {
+      for (const t of ['avisos', 'metricas', 'eventos_conta'])
+        this.db.exec(
+          `DELETE FROM ${t} WHERE conta_id IS NOT NULL AND conta_id NOT IN (SELECT id FROM contas)`,
+        )
+    })
   }
 
   // ---- lives ----

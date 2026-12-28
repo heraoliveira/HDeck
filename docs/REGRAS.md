@@ -47,7 +47,7 @@
 - **RN-012** Uma conta pertence a exatamente um grupo e a um jogo (do catálogo ou criado pelo usuário). (P)
 - **RN-013** Ao adicionar uma conta por URL, o domínio sugere o jogo do catálogo; o usuário pode trocar. (P)
 - **RN-014** Uma conta tem: nome, cor, ícone, grupo, ordem, URL, zoom, som ligado/desligado, política fora da tela, lives, notas, aceleração por hardware (RN-020). (P; alterada D 2026-12-01)
-- **RN-015** Apagar uma conta pede confirmação; "apagar também os dados de login" apaga a sessão dela do disco. Sem essa opção, só a conta some da lista e a sessão é apagada também (não existe sessão órfã). (P)
+- **RN-015** Apagar uma conta pede confirmação; "apagar também os dados de login" apaga a sessão dela do disco. Sem essa opção, só a conta some da lista e a sessão é apagada também (não existe sessão órfã). Apagar a conta apaga também os avisos, as métricas e o histórico dela; a sessão das lives dela e o navegador do grupo apagado saem do disco na próxima vez que o HDeck abre. (P; alterada D 2026-12-27)
 - **RN-016** "Duplicar configuração" cria conta nova com o mesmo jogo e ajustes e **sessão nova e vazia**. (P)
 - **RN-017** Uma conta está sempre em um destes estados: desligada, carregando, ativa, econômica, escondida, caída, recarregando, travada, com aviso, erro. O estado aparece no cartão da conta. (P)
 - **RN-018** A conta fica no link em que está: recarregar, otimizar, reabrir o app ou religar a conta voltam ao último link do jogo (o endereço cadastrado só vale na primeira vez, no "Início" e depois de limpar os dados). Um link de outro domínio (login de terceiros) não conta. (P; alterada D 2026-11-27)
@@ -244,6 +244,7 @@ Transições:
 
 ## Histórico
 
+- 2026-12-27 · v26 · pedido da dona: RN-015 alterada (apagar conta ou grupo não deixa registro nem pasta).
 - 2026-12-27 · v25 · pedido da dona: RN-104 nova (página oculta das lives só com o vídeo) e RN-005 com essa exceção.
 - 2026-12-16 · v24 · pedido da dona (rotina diária da PokeAFK nas 4 contas): RN-195 nova (seção 17, Automações); RN-142 alterada (a automação entra com o login salvo).
 - 2026-12-14 · v23 · pedido da dona (precisava conectar o Wi-Fi do PC inteiro na rede do celular para o grupo usar): RN-194 nova (o HDeck conecta a placa Wi-Fi na rede do grupo e a isola do resto do PC); RN-193 alterada.
