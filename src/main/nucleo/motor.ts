@@ -101,7 +101,7 @@ import type {
   Retangulo,
   Sistema,
 } from './portas.ts'
-import { novaSemente } from './rede/dispositivo.ts'
+import { novaSemente, sementeDistinta } from './rede/dispositivo.ts'
 import { type MotivoRecarga, VigiaSaude } from './saude/vigia.ts'
 import { googleRecusou } from './seguranca/politicas.ts'
 
@@ -626,8 +626,12 @@ export class Motor {
   }
 
   private novaSemente(): string {
-    // Dois ids aleatórios garantem hex suficiente mesmo que o gerador não seja um UUID.
-    return novaSemente(`${this.d.gerarId()}${this.d.gerarId()}`.replace(/[^0-9a-f]/gi, '').padEnd(32, '0'))
+    // RN-192: não repete o computador de outro grupo. Dois ids aleatórios garantem hex suficiente mesmo que
+    // o gerador não seja um UUID.
+    return sementeDistinta(
+      this.grupos.map((g) => g.dispositivo),
+      () => novaSemente(`${this.d.gerarId()}${this.d.gerarId()}`.replace(/[^0-9a-f]/gi, '').padEnd(32, '0')),
+    )
   }
 
   grupo(id: string): Grupo | undefined {

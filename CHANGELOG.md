@@ -2,6 +2,8 @@
 
 ## Próxima versão
 
+- **Cada grupo mais individual:** mesmo na mesma rede, cada grupo tem agora a sua placa de vídeo, a sua conexão e uma assinatura de desenho e de áudio só dele (antes, grupos diferentes podiam sair com a mesma). Vale também nos processos em segundo plano das páginas. Sem proxy, os grupos saem só em IPv4, para os sites não verem o endereço IPv6 deste PC. O menu `⋯` do grupo mostra o computador dele. Os jogos podem ver um aparelho novo uma vez, na primeira abertura.
+
 - **Apagar não deixa rastro:** apagar uma conta ou um grupo apaga também os avisos, as métricas e o histórico dele; as pastas que o navegador ainda segura saem na próxima vez que o HDeck abre.
 
 - **Lives mais leves:** a live escondida não baixa mais miniaturas, avatares e emotes, não roda animações, não desenha o chat nem a barra lateral e solta a memória sem uso a cada 10 min. O vídeo continua tocando de verdade na menor qualidade, e a live aberta na janela de lives ou no "Mostrar" continua completa. Vale com o modo econômico das lives ligado.

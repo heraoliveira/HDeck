@@ -3,6 +3,8 @@ import type { Log } from '../../nucleo/portas.ts'
 
 /** Páginas em que o depurador fica preso (o dispositivo do grupo, RN-192): a captura não o solta. */
 export const depuradorFixo = new WeakSet<WebContents>()
+/** RN-192: script do dispositivo do grupo de cada página de live, para os workers dela também. */
+export const scriptDosWorkers = new WeakMap<WebContents, string>()
 
 /** Playlists de mídia já vistas (sem a query): seguem direto, sem ler o corpo. */
 const MAX_MIDIAS = 64
@@ -11,6 +13,7 @@ type Cabecalho = { name: string; value: string }
 
 type Mensagem = {
   sessionId?: string
+  targetInfo?: { type?: string }
   requestId?: string
   request?: { url: string }
   responseStatusCode?: number
@@ -107,8 +110,11 @@ export class CapturaPlaylist {
     if (!this.wc.isDestroyed()) this.wc.debugger.removeListener('message', this.mensagem)
   }
 
-  private async preparar(sessionId: string | undefined): Promise<void> {
+  private async preparar(sessionId: string | undefined, worker = false): Promise<void> {
     const d = this.wc.debugger
+    // RN-192: antes da primeira linha do worker (ele está seguro até runIfWaitingForDebugger).
+    const script = worker ? scriptDosWorkers.get(this.wc) : undefined
+    if (script) void d.sendCommand('Runtime.evaluate', { expression: script }, sessionId).catch(() => {})
     try {
       await d.sendCommand(
         'Fetch.enable',
@@ -137,7 +143,7 @@ export class CapturaPlaylist {
     }
     if (metodo === 'Target.attachedToTarget' && p.sessionId) {
       this.sessoes.add(p.sessionId)
-      void this.preparar(p.sessionId)
+      void this.preparar(p.sessionId, p.targetInfo?.type === 'worker')
       return
     }
     if (metodo === 'Target.detachedFromTarget' && p.sessionId) {
