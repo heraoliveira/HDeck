@@ -1,7 +1,7 @@
 import { type Session, session, type WebContents } from 'electron'
 import type { Log } from '../../nucleo/portas.ts'
 import { metadadosDoAgente, type PerfilDispositivo } from '../../nucleo/rede/dispositivo.ts'
-import { depuradorFixo } from './live-playlist.ts'
+import { depuradorFixo, scriptDosWorkers } from './live-playlist.ts'
 
 /** RN-191/RN-192: a ponte de rede e o dispositivo do grupo de uma conta. */
 export type RedeDaConta = { porta: number; perfil: PerfilDispositivo; fuso: string; script: string }
@@ -82,6 +82,7 @@ function aplicarDispositivo(wc: WebContents, r: RedeDaConta): void {
   })
   void enviar('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: r.perfil.nucleos })
   if (r.fuso) void enviar('Emulation.setTimezoneOverride', { timezoneId: r.fuso })
+  scriptDosWorkers.set(wc, r.script)
   const posto = scriptsPostos.get(wc)
   if (posto?.script !== r.script) {
     void enviar('Page.enable')

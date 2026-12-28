@@ -68,11 +68,22 @@ São do PC de verdade, e mudá-los exigiria um navegador modificado:
 - resolução e escala da tela (as páginas medem a janela; mentir a tela quebra o layout dos jogos);
 - fontes instaladas;
 - assinatura da conexão TLS/HTTP2 do Edge (é a mesma de todo Edge da mesma versão, então não identifica o PC);
-- valores dentro de workers (núcleos e memória nos workers são os reais; nenhum jogo do catálogo compara);
-- a placa de vídeo nos grupos com aceleração por hardware (o nome do renderizador WebGL não é trocado; o ruído na leitura dos pixels continua).
+- o endereço de internet da casa, sem proxy nem outra placa de rede;
+- service workers e shared workers (núcleos e memória reais), e os workers das lives criados com a captura da playlist desligada.
 
 ## Provas
 - `tests/integracao/ponte-proxy.test.ts`: SOCKS5 e HTTP com senha, nome resolvido pelo proxy, proxy fora do ar ou senha errada = 502 e **nenhuma** conexão chega ao site, aviso de queda e de volta, troca de proxy fecha os túneis, o teste do proxy vai pelo proxy.
 - `tests/unidade/rede.test.ts`: leitura dos formatos de proxy, argumentos do navegador, distribuição e estabilidade dos dispositivos, o script num "navegador" mínimo (valores trocados, ruído fixo, 1 pixel intocado, funções com cara de nativas, nada mexido no Cloudflare e no Google).
 - `tests/unidade/rede-grupos.test.ts`: núcleo (semente por grupo, proxy aplicado e contas reabertas, conta que muda de grupo fecha e reabre, ping e estado do canal pela rede do grupo).
 - No Windows, a conferir pela dona (`docs/TESTE-MANUAL.md`): o IP mostrado pelo teste, `https://browserleaks.com/ip` e `/webrtc` numa conta do grupo com proxy, e o login do Cloudflare/Google continuando a passar.
+
+## Reforço do dispositivo (2026-12-27)
+Pedido da dona: grupos na mesma rede individualizados ao máximo. Medido no Chromium 159 (a versão do WebView2 dela), com 12 grupos simulados, o que havia não bastava: só 4 assinaturas de canvas e 6 de áudio diferentes. O ruído do canvas caía em pixels transparentes, que voltam ao original ao virar imagem, e o do áudio mexia em 8 amostras, quase sempre fora do trecho lido. Mudou:
+- **Desenho:** o ruído vai para onde o desenho varia (bordas), e nunca para área transparente ou lisa. **Áudio:** o volume lido muda em até 0,002%, um valor por grupo.
+- **Workers:** o motor segura cada worker novo (`Target.setAutoAttach`, só do tipo `worker`), põe o mesmo script e solta sem esperar resposta. O script não lê `location` num worker: ele ainda não existe nesse ponto e o Chromium cai (medido).
+- **Placa de vídeo:** nome no WebGL e no WebGPU, de uma lista de placas comuns para cada número de núcleos. Os limites do WebGL continuam os reais.
+- **Marcas das client hints:** a lista era fixa (`Not.A/Brand` 24) e não batia com a versão do Edge, o que deixava todos os grupos com a mesma marca errada. Agora sai da conta do próprio Chromium.
+- **IPv4:** com IPv6 na casa, a ponte direta podia sair pelo endereço IPv6 do PC, igual em todos os grupos. Em IPv4 os sites só veem o do roteador.
+- **O que um aparelho mostra só à rede da casa** (endereço MAC, nome na rede, IP local) não chega a site nenhum, então não há o que mudar por grupo.
+
+Os grupos que já existiam continuam com o Windows, os núcleos e a memória que tinham (o resto sai de um gerador à parte).

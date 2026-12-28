@@ -142,9 +142,36 @@ const fimDoCabecalho = (b: Buffer) => {
 
 const tamanho = (n: number) => (b: Buffer) => (b.length >= n ? n : -1)
 
-function abrirTcp(host: string, porta: number, localAddress?: string): Promise<Socket> {
+/** O PC tem IPv4 numa placa ligada? */
+const temIpv4 = (): boolean =>
+  Object.values(networkInterfaces()).some((l) =>
+    l?.some((x) => x.family === 'IPv4' && !x.internal && !x.address.startsWith('169.254.')),
+  )
+
+/**
+ * RN-192: como o grupo sai direto (sem proxy nem placa). Em IPv6 cada aparelho da casa tem um endereço só
+ * dele, e todos os grupos mostrariam o mesmo: o deste PC. Em IPv4 os sites só veem o endereço do roteador,
+ * igual para todos os aparelhos da casa. IPv6 só sobra para um PC sem IPv4 nenhum.
+ */
+export function familiaDireta(host: string, ipv4: boolean = temIpv4()): 4 | undefined {
+  if (!ipv4) return undefined
+  if (isIP(host) === 6 && host !== '::1')
+    throw new Error('endereço IPv6: mostraria aos sites o endereço deste PC')
+  return isIP(host) === 6 ? undefined : 4
+}
+
+function abrirTcp(
+  host: string,
+  porta: number,
+  o: { localAddress?: string; family?: 4 | undefined } = {},
+): Promise<Socket> {
   return new Promise((ok, erro) => {
-    const s = conectarTcp(localAddress ? { host, port: porta, localAddress } : { host, port: porta })
+    const s = conectarTcp({
+      host,
+      port: porta,
+      ...(o.localAddress ? { localAddress: o.localAddress } : {}),
+      ...(o.family ? { family: o.family } : {}),
+    })
     s.setNoDelay(true)
     const t = setTimeout(() => {
       s.destroy()
@@ -288,8 +315,9 @@ export class PonteProxy {
    * Como abrir uma conexão TCP pela placa escolhida. Sem placa, pela rota padrão do PC. Com placa, nunca
    * pela outra: sem endereço na placa, falha.
    */
-  private conectorDa(placa: string | null | undefined, wifi: string | null | undefined): Conectar {
-    if (!placa) return (h, p) => abrirTcp(h, p)
+  private conectorDa({ modo, placa, wifi }: Saida): Conectar {
+    // Pelo proxy os sites veem o endereço dele, não o do PC: ele pode ser alcançado por IPv6.
+    if (!placa) return async (h, p) => abrirTcp(h, p, modo === 'direta' ? { family: familiaDireta(h) } : {})
     return async (h, p) => {
       const agora = this.placas.ssid(placa)
       // Placa com nome de Wi-Fi que o netsh não mostrou também conta como Wi-Fi: sem a rede escolhida
@@ -306,12 +334,12 @@ export class PonteProxy {
         : await this.placas.resolver(h, ip).catch((e: unknown) => {
             throw new ErroDaPlaca(`o DNS pela placa "${placa}" falhou: ${String((e as Error).message ?? e)}`)
           })
-      return abrirTcp(destino, p, ip)
+      return abrirTcp(destino, p, { localAddress: ip })
     }
   }
 
   private conectarPela(s: Saida, host: string, porta: number): Promise<Socket> {
-    const c = this.conectorDa(s.placa, s.wifi)
+    const c = this.conectorDa(s)
     return s.modo === 'direta'
       ? c(host, porta)
       : s.proxy.tipo === 'socks5'

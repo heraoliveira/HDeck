@@ -73,20 +73,14 @@ static class Identidade
     {
         var versao = w.Environment.BrowserVersionString.Split(' ')[0];
         var maior = versao.Split('.')[0];
-        JsonArray Marcas(string v) => new()
-        {
-            new JsonObject { ["brand"] = "Microsoft Edge", ["version"] = v },
-            new JsonObject { ["brand"] = "Chromium", ["version"] = v },
-            new JsonObject { ["brand"] = "Not.A/Brand", ["version"] = maior == v ? "24" : "24.0.0.0" },
-        };
         var plataforma = dispositivo?["versaoPlataforma"]?.GetValue<string>() is { Length: > 0 } pv ? pv : "19.0.0";
         var pedido = new JsonObject
         {
             ["userAgent"] = $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{maior}.0.0.0 Safari/537.36 Edg/{maior}.0.0.0",
             ["userAgentMetadata"] = new JsonObject
             {
-                ["brands"] = Marcas(maior),
-                ["fullVersionList"] = Marcas(versao),
+                ["brands"] = Marcas(maior, maior),
+                ["fullVersionList"] = Marcas(maior, versao),
                 ["fullVersion"] = versao,
                 ["platform"] = "Windows",
                 ["platformVersion"] = plataforma,
@@ -104,7 +98,71 @@ static class Identidade
         if (dispositivo["fuso"]?.GetValue<string>() is { Length: > 0 } fuso)
             await Tentar(w, "Emulation.setTimezoneOverride", new JsonObject { ["timezoneId"] = fuso });
         if (dispositivo["script"]?.GetValue<string>() is { Length: > 0 } script)
+        {
             await w.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            await NosWorkers(w, script);
+        }
+    }
+
+    /// <summary>
+    /// A lista de marcas das client hints como o Chromium a monta: a marca falsa ("Not/A)Brand"), a versão
+    /// dela e a ordem saem da versão do navegador (a mesma conta de marcasDoNavegador, em dispositivo.ts).
+    /// </summary>
+    private static JsonArray Marcas(string maior, string v)
+    {
+        var n = int.TryParse(maior, out var x) ? x : 0;
+        const string sinais = " (:-./);=?_";
+        string[] versoes = ["8", "99", "24"];
+        int[][] ordens = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        var falsa = versoes[n % 3] + (v == maior ? "" : ".0.0.0");
+        var lista = new JsonObject[3];
+        var ordem = ordens[n % 6];
+        lista[ordem[0]] = new JsonObject { ["brand"] = $"Not{sinais[n % 11]}A{sinais[(n + 1) % 11]}Brand", ["version"] = falsa };
+        lista[ordem[1]] = new JsonObject { ["brand"] = "Chromium", ["version"] = v };
+        lista[ordem[2]] = new JsonObject { ["brand"] = "Microsoft Edge", ["version"] = v };
+        return new JsonArray(lista[0], lista[1], lista[2]);
+    }
+
+    /// <summary>
+    /// RN-192: os workers da página (e os workers deles) também mostram o computador do grupo. O navegador
+    /// segura cada worker novo antes da primeira linha; o script do dispositivo entra e ele segue. O pedido
+    /// de seguir vai sempre, sem esperar o script: um worker nunca fica preso por causa do HDeck.
+    /// Só workers: iframes de outros sites (ex.: a verificação do Cloudflare) não são tocados.
+    /// </summary>
+    private static async Task NosWorkers(CoreWebView2 w, string script)
+    {
+        const string ligar = "{\"autoAttach\":true,\"waitForDebuggerOnStart\":true,\"flatten\":true,\"filter\":[{\"type\":\"worker\"}]}";
+        var avaliar = new JsonObject { ["expression"] = script }.ToJsonString();
+        w.GetDevToolsProtocolEventReceiver("Target.attachedToTarget").DevToolsProtocolEventReceived += (_, e) =>
+        {
+            string? sessao = null;
+            try
+            {
+                sessao = JsonNode.Parse(e.ParameterObjectAsJson)?["sessionId"]?.GetValue<string>();
+            }
+            catch
+            {
+                // evento estranho: ignora
+            }
+            if (string.IsNullOrEmpty(sessao)) return;
+            NaSessao(w, sessao, "Runtime.evaluate", avaliar);
+            NaSessao(w, sessao, "Target.setAutoAttach", ligar);
+            NaSessao(w, sessao, "Runtime.runIfWaitingForDebugger", "{}");
+        };
+        await Tentar(w, "Target.setAutoAttach", JsonNode.Parse(ligar)!.AsObject());
+    }
+
+    /// <summary>Manda um comando a um worker sem esperar (a ordem de chegada é a de envio).</summary>
+    private static async void NaSessao(CoreWebView2 w, string sessao, string metodo, string p)
+    {
+        try
+        {
+            await w.CallDevToolsProtocolMethodForSessionAsync(sessao, metodo, p);
+        }
+        catch
+        {
+            // o worker (ou a página) já fechou
+        }
     }
 
     /// <summary>Comando do CDP que pode não existir nesta versão (ou fuso inválido): só registra.</summary>

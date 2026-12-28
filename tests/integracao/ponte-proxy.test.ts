@@ -1,7 +1,7 @@
 import { createServer as criarHttp, request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { lerAlvo, PonteProxy } from '../../src/main/adaptadores/node/ponte-proxy.ts'
+import { familiaDireta, lerAlvo, PonteProxy } from '../../src/main/adaptadores/node/ponte-proxy.ts'
 
 const fechar: (() => Promise<void> | void)[] = []
 afterEach(async () => {
@@ -407,6 +407,16 @@ describe('RN-190/RN-191 · ponte de rede do grupo', () => {
       req.end()
     })
     expect(fechou).toBe(true)
+  })
+
+  it('RN-192: sem proxy, o grupo sai em IPv4 (o IPv6 mostraria o endereço deste PC em todos os grupos)', () => {
+    expect(familiaDireta('jogo.com', true)).toBe(4)
+    expect(familiaDireta('1.2.3.4', true)).toBe(4)
+    expect(() => familiaDireta('2001:db8::1', true)).toThrow('IPv6')
+    expect(familiaDireta('::1', true)).toBeUndefined()
+    // PC sem IPv4 nenhum: não fica sem internet.
+    expect(familiaDireta('jogo.com', false)).toBeUndefined()
+    expect(familiaDireta('2001:db8::1', false)).toBeUndefined()
   })
 
   it('RN-190: lê o alvo do CONNECT, com IPv6', () => {

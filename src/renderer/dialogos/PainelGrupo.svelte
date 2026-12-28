@@ -24,6 +24,12 @@ let editandoNome = $state(false)
 let nome = $state('')
 let editandoUrl = $state(false)
 let url = $state('')
+let dispositivo: string | null = $state(null)
+$effect(() => {
+  void tentar<'grupos.dispositivo', string | null>('grupos.dispositivo', { id }).then((d) => {
+    dispositivo = typeof d === 'string' ? d : null
+  })
+})
 
 async function lote(acao: 'ligar' | 'desligar' | 'recarregar' | 'otimizar') {
   if (ids.length === 0) return
@@ -99,7 +105,7 @@ function trocarPara(f: () => void) {
       </button>
     {/if}
     <button class="pf-item" onclick={() => trocarPara(() => abrirDialogo({ qual: 'redeGrupo', id }))}>
-      <Icone nome="escudo" /><span>{t('pg.rede')}<small>{g.rede.proxy ? descreverProxy(g.rede.proxy) : g.rede.placa ? t('pg.redePlaca', { placa: g.rede.placa }) : t('pg.redeDireta')}</small></span>
+      <Icone nome="escudo" /><span>{t('pg.rede')}<small>{g.rede.proxy ? descreverProxy(g.rede.proxy) : g.rede.placa ? t('pg.redePlaca', { placa: g.rede.placa }) : t('pg.redeDireta')}</small>{#if dispositivo}<small>{dispositivo}</small>{/if}</span>
     </button>
     <div class="pf-sep"></div>
     <div class="pf-linha"><Icone nome="folha" />{t('pg.foraDaTela')}</div>

@@ -358,3 +358,69 @@ test('RN-041 grade automática com a barra dos grupos aberta: a interface não f
     await a.fechar()
   }
 })
+
+test('RN-192 dois grupos na mesma rede são dois computadores, também nos workers', async () => {
+  test.setTimeout(3 * 60_000)
+  const a = await abrirApp()
+  try {
+    await garantirJogoFalso(a)
+    const [c1, c2] = await criarContas(a, 2)
+    const c3 = await a.app.evaluate((_e, url) => {
+      const m = (globalThis as H).hdeckTeste.motor
+      const g = m.criarGrupo('Outro')
+      const r = m.adicionarConta({ grupoId: g.id, jogoId: 'falso', url, nome: 'Outra' })
+      m.ligarGrupo(g.id, true, true)
+      return r.valor.id as string
+    }, `${a.servidor.url}/jogo`)
+    await esperarEstado(a, c3, ['ativa', 'economica', 'escondida', 'com_aviso'])
+    const ler = `(async () => {
+      const cv = document.createElement('canvas'); cv.width = 240; cv.height = 60
+      const x = cv.getContext('2d'); x.fillStyle = '#f60'; x.fillRect(100, 1, 62, 20)
+      x.fillStyle = '#069'; x.font = '18pt Arial'; x.fillText('HDeck 192', 4, 45)
+      const nucleos = await new Promise((ok) => {
+        const w = new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)'])))
+        w.onmessage = (e) => ok(e.data); w.onerror = () => ok('erro'); setTimeout(() => ok('preso'), 10000)
+      })
+      const g = document.createElement('canvas').getContext('webgl')
+      const e = g && g.getExtension('WEBGL_debug_renderer_info')
+      const v = await navigator.userAgentData.getHighEntropyValues(['platformVersion', 'fullVersionList'])
+      return { desenho: cv.toDataURL(), nucleos, daPagina: navigator.hardwareConcurrency,
+        placa: e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : null, marcas: v.fullVersionList.map((m) => m.brand),
+        rtt: navigator.connection.rtt }
+    })()`
+    type Lido = {
+      desenho: string
+      nucleos: number
+      daPagina: number
+      placa: string | null
+      marcas: string[]
+      rtt: number
+    }
+    const lidos: Lido[] = []
+    for (const id of [c1!, c2!, c3]) {
+      let r: Lido | undefined
+      await expect
+        .poll(
+          async () => {
+            r = await naConta<Lido>(a, id, ler)
+            return Boolean(r)
+          },
+          { timeout: 40_000 },
+        )
+        .toBe(true)
+      lidos.push(r!)
+    }
+    const [r1, r2, r3] = lidos as [Lido, Lido, Lido]
+    console.log(JSON.stringify(lidos.map(({ desenho, ...r }) => ({ ...r, desenho: desenho.length }))))
+    // Contas do mesmo grupo: o mesmo computador. Outro grupo: outro.
+    expect(r2).toEqual(r1)
+    expect(r3.desenho).not.toBe(r1.desenho)
+    for (const r of lidos) {
+      expect(r.nucleos).toBe(r.daPagina)
+      expect(r.marcas).toContain('Microsoft Edge')
+      if (r.placa) expect(r.placa).toMatch(/^ANGLE \((Intel|NVIDIA|AMD), .+D3D11\)$/)
+    }
+  } finally {
+    await a.fechar()
+  }
+})

@@ -644,7 +644,7 @@
   "rede.wifiErroCancelado": "A permissão do Windows foi recusada. Sem ela o PC poderia usar este Wi-Fi, então o grupo não foi conectado.",
   "rede.wifiErroSemWifi": "Esta placa não é Wi-Fi.",
   "rede.wifiOcupada": "Esta placa já está na rede de outro grupo ({grupo}). Uma placa Wi-Fi entra numa rede por vez.",
-  "rede.dispositivoExplica": "Para os sites, cada grupo é um PC diferente: versão do Windows, processador, memória, desenho e áudio próprios, e o relógio no fuso do proxy. É sempre o mesmo para este grupo.",
+  "rede.dispositivoExplica": "Para os sites, cada grupo é sempre o mesmo PC, diferente dos outros: Windows, processador, vídeo, conexão, desenho e áudio próprios. Sem proxy, são aparelhos diferentes na mesma internet.",
   "pc.conectada": "conectada",
   "pd.titulo": "Configurações da conta",
   "pd.expandir": "Abrir o painel da conta",
